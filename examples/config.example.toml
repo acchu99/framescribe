@@ -45,9 +45,10 @@ vad_filter = true        # skip silence
 
 # --- keyframes (needs ffmpeg; the `vision` extra for de-duplication) ------------------------
 [frames]
-scene_threshold = 0.3    # ffmpeg scene-change score, 0-1; lower captures more frames
+scene_threshold = 0.05   # ffmpeg scene-change score, 0-1; lower captures more frames
 min_interval_s = 5.0     # never keep frames closer together than this
 max_frames = 80          # hard cap per video, spread evenly
+fallback_interval_s = 60.0   # also sample a frame after this long without one (whiteboards, handwriting); 0 disables
 dedup_hamming = 6        # frames within this many differing hash bits count as duplicates
 hash_size = 8            # dHash is hash_size x hash_size bits
 ffmpeg_threads = 0       # 0 lets ffmpeg choose
@@ -74,6 +75,7 @@ host = "http://localhost:11434"
 keep_alive = "5m"        # "0" unloads the text model right after each request
 # num_ctx = 8192         # context window; raise it if you raise chunking.max_tokens
 timeout_s = 600
+think = false            # false hides a thinking model's reasoning; "default" uses the model's own setting
 
 # --- summarizer ----------------------------------------------------------------------------
 [llm]
@@ -83,7 +85,7 @@ provider = "ollama"      # ollama (local, default), openai (any compatible serve
 # API key: prefer the environment (FRAMESCRIBE_API_KEY). Never commit a key.
 # api_key = ""
 temperature = 0.2
-max_tokens = 1024        # reply length limit per request
+max_tokens = 2048        # reply length limit per request; thinking models need headroom
 timeout_s = 600
 anthropic_version = "2023-06-01"
 

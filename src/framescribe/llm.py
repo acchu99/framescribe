@@ -6,6 +6,7 @@ appear in error messages or logs.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, Protocol
 
 import httpx
@@ -37,6 +38,21 @@ def _post_json(
         raise LlmError(f"{url} returned a non-JSON response") from exc
 
 
+def _complete_nonempty(request: Callable[[], str], where: str, hint: str) -> str:
+    """Run ``request``; retry once when the reply is empty or whitespace-only.
+
+    Transport and HTTP errors are not retried here; they raise ``LlmError`` immediately.
+    """
+    for _attempt in range(2):
+        text = request().strip()
+        if text:
+            return text
+    raise LlmError(f"{where} returned an empty reply twice; {hint}")
+
+
+_EMPTY_HINT = "raise llm.max_tokens"
+
+
 class OllamaClient:
     def __init__(
         self, llm: LlmSettings, ollama: OllamaSettings, client: httpx.Client | None = None
@@ -47,13 +63,20 @@ class OllamaClient:
         self._client = client or httpx.Client(timeout=ollama.timeout_s)
 
     def complete(self, system: str, user: str) -> str:
+        return _complete_nonempty(
+            lambda: self._request(system, user),
+            "Ollama",
+            "raise llm.max_tokens or set ollama.think = false",
+        )
+
+    def _request(self, system: str, user: str) -> str:
         options: dict[str, Any] = {
             "temperature": self._llm.temperature,
             "num_predict": self._llm.max_tokens,
         }
         if self._ollama.num_ctx:
             options["num_ctx"] = self._ollama.num_ctx
-        payload = {
+        payload: dict[str, Any] = {
             "model": self._llm.model,
             "messages": [
                 {"role": "system", "content": system},
@@ -63,9 +86,11 @@ class OllamaClient:
             "keep_alive": self._ollama.keep_alive,
             "options": options,
         }
+        if self._ollama.think is not None:
+            payload["think"] = self._ollama.think
         data = _post_json(self._client, self._url, {}, payload)
         try:
-            return str(data["message"]["content"]).strip()
+            return str(data["message"]["content"] or "")
         except (KeyError, TypeError) as exc:
             raise LlmError("unexpected Ollama response shape") from exc
 
@@ -81,6 +106,11 @@ class OpenAIClient:
         self._client = client or httpx.Client(timeout=llm.timeout_s)
 
     def complete(self, system: str, user: str) -> str:
+        return _complete_nonempty(
+            lambda: self._request(system, user), "the chat-completions server", _EMPTY_HINT
+        )
+
+    def _request(self, system: str, user: str) -> str:
         headers = {"Authorization": f"Bearer {self._key}"} if self._key else {}
         payload = {
             "model": self._llm.model,
@@ -93,7 +123,7 @@ class OpenAIClient:
         }
         data = _post_json(self._client, self._url, headers, payload)
         try:
-            return str(data["choices"][0]["message"]["content"]).strip()
+            return str(data["choices"][0]["message"]["content"] or "")
         except (KeyError, IndexError, TypeError) as exc:
             raise LlmError("unexpected chat-completions response shape") from exc
 
@@ -107,6 +137,11 @@ class AnthropicClient:
         self._client = client or httpx.Client(timeout=llm.timeout_s)
 
     def complete(self, system: str, user: str) -> str:
+        return _complete_nonempty(
+            lambda: self._request(system, user), "the Messages API", _EMPTY_HINT
+        )
+
+    def _request(self, system: str, user: str) -> str:
         headers = {"x-api-key": self._key, "anthropic-version": self._llm.anthropic_version}
         payload = {
             "model": self._llm.model,
@@ -118,7 +153,7 @@ class AnthropicClient:
         data = _post_json(self._client, self._url, headers, payload)
         try:
             blocks = data["content"]
-            return "".join(b["text"] for b in blocks if b.get("type") == "text").strip()
+            return "".join(b["text"] for b in blocks if b.get("type") == "text")
         except (KeyError, TypeError) as exc:
             raise LlmError("unexpected Messages API response shape") from exc
 

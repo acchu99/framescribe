@@ -45,10 +45,16 @@ def build_audio_cmd(ffmpeg: str, video: Path, wav: Path, threads: int = 0) -> li
     return cmd
 
 
-def scene_filter(threshold: float, min_interval_s: float) -> str:
-    """Select the first frame plus scene changes at least ``min_interval_s`` apart."""
+def scene_filter(threshold: float, min_interval_s: float, fallback_interval_s: float = 0.0) -> str:
+    """Select the first frame plus scene changes at least ``min_interval_s`` apart.
+
+    A positive ``fallback_interval_s`` also selects a frame once that long has passed since
+    the last selected one, so static or slowly changing footage is still sampled.
+    """
     gate = f"isnan(prev_selected_t)+gte(t-prev_selected_t,{min_interval_s:g})"
     expr = f"eq(n,0)+gt(scene,{threshold:g})*({gate})"
+    if fallback_interval_s > 0:
+        expr += f"+gte(t-prev_selected_t,{fallback_interval_s:g})"
     return f"select='{expr}',showinfo"
 
 
@@ -59,10 +65,17 @@ def build_scene_cmd(
     threshold: float,
     min_interval_s: float,
     threads: int = 0,
+    fallback_interval_s: float = 0.0,
 ) -> list[str]:
     """Write scene-change frames as PNGs; ``showinfo`` logs each frame's timestamp to stderr."""
     cmd = [ffmpeg, "-nostdin", "-hide_banner", "-nostats", "-loglevel", "info", "-y"]
-    cmd += ["-i", str(video), "-an", "-vf", scene_filter(threshold, min_interval_s)]
+    cmd += [
+        "-i",
+        str(video),
+        "-an",
+        "-vf",
+        scene_filter(threshold, min_interval_s, fallback_interval_s),
+    ]
     cmd += ["-fps_mode", "vfr"]
     if threads:
         cmd += ["-threads", str(threads)]

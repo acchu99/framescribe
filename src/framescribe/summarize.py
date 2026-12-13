@@ -7,6 +7,7 @@ from collections.abc import Sequence
 
 from framescribe.chunker import chunk_timeline
 from framescribe.config import ChunkingSettings
+from framescribe.errors import LlmError
 from framescribe.llm import LlmClient
 from framescribe.metadata import VideoMetadata
 from framescribe.models import Chunk, NoteMeta, Notes, Section, format_timestamp
@@ -90,6 +91,9 @@ def _fit_sections(sections: Sequence[Section], settings: ChunkingSettings) -> st
     return "\n\n".join(parts)
 
 
+_HINT = "raise llm.max_tokens or set ollama.think = false"
+
+
 def summarize_video(
     client: LlmClient,
     video_title: str,
@@ -99,14 +103,27 @@ def summarize_video(
     """Summarize each chunk (map), then merge into one summary plus takeaways (reduce)."""
     sections: list[Section] = []
     for chunk in chunks:
-        reply = client.complete(MAP_SYSTEM, build_chunk_prompt(chunk, video_title))
-        title, body = parse_section(reply, f"Section {chunk.index + 1}")
+        prompt = build_chunk_prompt(chunk, video_title)
+        for _attempt in range(2):  # a reply that parses to no notes gets one retry
+            title, body = parse_section(
+                client.complete(MAP_SYSTEM, prompt), f"Section {chunk.index + 1}"
+            )
+            if body:
+                break
+        else:
+            raise LlmError(f"section {chunk.index + 1} came back with no notes twice; {_HINT}")
         sections.append(Section(chunk.start, chunk.end, title, body))
     if not sections:
         return Notes(title=video_title, summary="No speech was detected in this video.")
     reduce_user = f"Video: {video_title}\n\n{_fit_sections(sections, settings)}"
-    reply = client.complete(REDUCE_SYSTEM, reduce_user)
-    summary, takeaways = parse_reduce(reply, [s.title for s in sections])
+    for _attempt in range(2):
+        summary, takeaways = parse_reduce(
+            client.complete(REDUCE_SYSTEM, reduce_user), [s.title for s in sections]
+        )
+        if summary:
+            break
+    else:
+        raise LlmError(f"the Executive Summary came back empty twice; {_HINT}")
     return Notes(title=video_title, summary=summary, sections=sections, takeaways=takeaways)
 
 

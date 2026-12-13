@@ -36,6 +36,7 @@ class OllamaVlm:
         client: httpx.Client | None = None,
     ) -> None:
         self._vlm = vlm
+        self._think = ollama.think
         self._url = f"{ollama.host.rstrip('/')}/api/generate"
         self._client = client or httpx.Client(timeout=vlm.timeout_s)
 
@@ -49,15 +50,16 @@ class OllamaVlm:
 
     def caption(self, image_path: Path) -> str:
         image = base64.b64encode(image_path.read_bytes()).decode("ascii")
-        data = self._post(
-            {
-                "model": self._vlm.model,
-                "prompt": self._vlm.prompt,
-                "images": [image],
-                "stream": False,
-                "keep_alive": self._vlm.keep_alive,
-            }
-        )
+        payload: dict[str, object] = {
+            "model": self._vlm.model,
+            "prompt": self._vlm.prompt,
+            "images": [image],
+            "stream": False,
+            "keep_alive": self._vlm.keep_alive,
+        }
+        if self._think is not None:
+            payload["think"] = self._think
+        data = self._post(payload)
         return str(data.get("response", "")).strip()
 
     def unload(self) -> None:

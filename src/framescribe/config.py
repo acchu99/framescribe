@@ -88,9 +88,12 @@ class WhisperSettings(_Section):
 
 
 class FramesSettings(_Section):
-    scene_threshold: float = Field(0.3, ge=0.0, le=1.0)
+    scene_threshold: float = Field(0.05, ge=0.0, le=1.0)
     min_interval_s: float = Field(5.0, ge=0.0)
     max_frames: int = Field(80, ge=1)
+    fallback_interval_s: float = Field(
+        60.0, ge=0.0, description="add a frame after this long without one; 0 disables"
+    )
     dedup_hamming: int = Field(
         6, ge=0, le=64, description="max Hamming distance counted as duplicate"
     )
@@ -124,6 +127,17 @@ class OllamaSettings(_Section):
     keep_alive: str = "5m"
     num_ctx: int | None = Field(None, ge=256)
     timeout_s: float = Field(600.0, gt=0)
+    think: bool | None = Field(
+        False, description="False hides reasoning; None leaves it to the model default"
+    )
+
+    @field_validator("think", mode="before")
+    @classmethod
+    def _think_default(cls, value: Any) -> Any:
+        """TOML and environment variables have no null: ``"default"`` means None."""
+        if isinstance(value, str) and value.strip().lower() in {"default", "none"}:
+            return None
+        return value
 
 
 class LlmSettings(_Section):
@@ -132,7 +146,7 @@ class LlmSettings(_Section):
     base_url: str | None = None
     api_key: SecretStr | None = None
     temperature: float = Field(0.2, ge=0.0, le=2.0)
-    max_tokens: int = Field(1024, ge=16)
+    max_tokens: int = Field(2048, ge=16)
     timeout_s: float = Field(600.0, gt=0)
     anthropic_version: str = "2023-06-01"
 

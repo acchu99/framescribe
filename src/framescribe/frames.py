@@ -1,6 +1,7 @@
 """Keyframe selection and perceptual de-duplication.
 
-ffmpeg picks scene-change candidates; this module re-applies the minimum interval, drops
+ffmpeg picks scene-change candidates (plus periodic fallback frames in long static stretches,
+for whiteboard and handwriting lectures); this module re-applies the minimum interval, drops
 near-duplicate frames with a difference hash (dHash) and a Hamming threshold, and caps the
 count. The hash itself is pure Python; Pillow is only needed to read pixels from an image.
 """
@@ -73,7 +74,10 @@ def dedup(candidates: Sequence[Candidate], max_hamming: int) -> list[Candidate]:
 
 
 def cap_evenly(items: Sequence[T], max_items: int) -> list[T]:
-    """At most ``max_items`` items, spread evenly across the sequence (first item kept)."""
+    """At most ``max_items`` items, spread evenly across the sequence (first item kept).
+
+    Even spacing over the whole timeline means truncation never discards one end of the video,
+    such as the periodic fallback frames from a long static stretch near the end."""
     if len(items) <= max_items:
         return list(items)
     if max_items == 1:
@@ -113,6 +117,7 @@ class KeyframeExtractor:
             s.scene_threshold,
             s.min_interval_s,
             s.ffmpeg_threads,
+            s.fallback_interval_s,
         )
         result = self._runner(cmd)
         times = parse_showinfo(result.stderr)

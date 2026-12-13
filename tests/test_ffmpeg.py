@@ -44,6 +44,23 @@ def test_scene_filter_uses_threshold_and_min_interval() -> None:
     assert f.endswith(",showinfo")
 
 
+def test_scene_filter_fallback_only_when_enabled() -> None:
+    off = ffmpeg.scene_filter(0.05, 5.0)
+    assert off == ffmpeg.scene_filter(0.05, 5.0, 0.0)
+    assert off.count("gte(t-prev_selected_t") == 1  # only the min-interval gate
+    on = ffmpeg.scene_filter(0.05, 5.0, 60.0)
+    assert on.count("gte(t-prev_selected_t") == 2
+    assert "+gte(t-prev_selected_t,60)" in on
+    # the fallback term sits outside the scene*gate product, so it needs no scene change
+    assert "gt(scene,0.05)*(isnan(prev_selected_t)+gte(t-prev_selected_t,5))+gte" in on
+    assert on.endswith(",showinfo")
+
+
+def test_scene_command_passes_fallback() -> None:
+    cmd = ffmpeg.build_scene_cmd("ffmpeg", Path("v.mp4"), Path("r_%05d.png"), 0.05, 5, 0, 30.0)
+    assert cmd[cmd.index("-vf") + 1] == ffmpeg.scene_filter(0.05, 5, 30.0)
+
+
 def test_scene_command_shape() -> None:
     cmd = ffmpeg.build_scene_cmd("ffmpeg", Path("v.mp4"), Path("tmp/raw_%05d.png"), 0.4, 7, 3)
     assert cmd[cmd.index("-vf") + 1] == ffmpeg.scene_filter(0.4, 7)

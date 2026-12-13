@@ -69,7 +69,7 @@ uv tool install ".[all]"
 
 | Extra | Provides | Needed for |
 |---|---|---|
-| `whisper` | faster-whisper | transcription |
+| `whisper` | faster-whisper (with PyAV below 17, which it needs) | transcription |
 | `ocr` | rapidocr-onnxruntime | reading slides and code from frames |
 | `vision` | Pillow | perceptual de-duplication of keyframes |
 | `all` | all of the above | the full pipeline |
@@ -174,10 +174,10 @@ Environment variables are `FRAMESCRIBE_<KEY>` for top-level keys and `FRAMESCRIB
 |---|---|
 | top level | `notes_dir`, `ledger_path` (default `$XDG_STATE_HOME/framescribe/ledger.db`), `work_dir`, `nice`, `ffmpeg_bin`, `video_extensions` |
 | `[whisper]` | model, `device`, `compute_type`, `cpu_threads`, language, beam size, VAD |
-| `[frames]` | `scene_threshold`, `min_interval_s`, `max_frames`, `dedup_hamming` |
+| `[frames]` | `scene_threshold`, `min_interval_s`, `max_frames`, `fallback_interval_s` (periodic frames for whiteboard and handwriting lectures; 0 disables), `dedup_hamming` |
 | `[ocr]` | on/off, confidence and minimum text length |
 | `[vlm]` | `mode` (`off`, `auto`, `all`), model, `keep_alive`, unload behaviour |
-| `[ollama]` | `host`, `keep_alive`, `num_ctx`, timeout |
+| `[ollama]` | `host`, `keep_alive`, `num_ctx`, `think` (default `false`; `"default"` uses the model's own setting), timeout |
 | `[llm]` | `provider`, `model`, `base_url`, `api_key`, temperature, `max_tokens` |
 | `[chunking]` | `max_minutes`, `max_tokens` |
 | `[openwebui]` | `enabled`, `base_url`, `api_key`, `knowledge_id` |
