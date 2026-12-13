@@ -9,7 +9,7 @@ A local-first CLI that turns tutorial and lecture videos into timestamped Markdo
 | `stages/` | the build pipeline, in execution order (design, extract, summarize, CLI and sync, verify) |
 | `_shared/` | factory: plan, acceptance criteria and ground rules that apply to every stage |
 | `_tools/` | scripts the stages call; `links.py` checks every link and input path |
-| `src/framescribe/` | the Python package (appears when stage 01 hands over to stage 02) |
+| `src/framescribe/` | the Python package |
 | `tests/` | the pytest suite; all external systems are mocked |
 | `examples/`, `systemd/` | sample config and the user-level service template (stage 04) |
 

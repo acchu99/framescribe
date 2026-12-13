@@ -31,3 +31,7 @@ Precedence, lowest to highest: built-in defaults, `config.toml`, `FRAMESCRIBE_*`
 ## Note template
 
 YAML frontmatter, `## Executive Summary`, `## Timeline` with `### [MM:SS] Title` sections, `## Key Takeaways`, `## Extracted Code and Slides` with fenced text and `./assets/<slug>/frame_XXXX.png` links.
+
+## Implemented (M1)
+
+`pyproject.toml` (hatchling, optional extras `whisper`, `ocr`, `vision`, `all`, `dev`), `src/framescribe/config.py` (settings models, TOML plus `FRAMESCRIBE_*` loader, XDG default paths, secret masking), `src/framescribe/cli.py` (`version` and `config` commands), and `tests/` (hermetic fixtures, config precedence tests).
