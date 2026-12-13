@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Environments and secrets
+.venv/
+venv/
+.env
+.env.*
+
+# Local state and generated output
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.wav
+/notes/
+/assets/
+/framescribe-notes/
