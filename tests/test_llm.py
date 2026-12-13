@@ -60,7 +60,7 @@ def test_openai_compatible_request_and_response_shape() -> None:
 
     llm = LlmSettings(
         provider="openai",
-        model="gpt-test",
+        model="chat-model-test",
         api_key=SecretStr("sk-test-key"),
         base_url="http://llm.test/v1/",
         max_tokens=512,
@@ -70,7 +70,7 @@ def test_openai_compatible_request_and_response_shape() -> None:
     assert str(req.url) == "http://llm.test/v1/chat/completions"
     assert req.headers["authorization"] == "Bearer sk-test-key"
     body = json.loads(req.content)
-    assert body["model"] == "gpt-test" and body["max_tokens"] == 512
+    assert body["model"] == "chat-model-test" and body["max_tokens"] == 512
     assert body["messages"][0] == {"role": "system", "content": "S"}
     assert body["messages"][1] == {"role": "user", "content": "U"}
 

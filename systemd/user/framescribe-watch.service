@@ -1,0 +1,35 @@
+# framescribe background watcher, as a systemd *user* service.
+#
+# Install:
+#   mkdir -p ~/.config/systemd/user
+#   cp systemd/user/framescribe-watch.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now framescribe-watch.service
+#   journalctl --user -u framescribe-watch -f        # follow the log
+#
+# Edit ExecStart below: the binary location (uv tool install and pipx use ~/.local/bin) and
+# the folder to watch. %h expands to your home directory.
+
+[Unit]
+Description=framescribe watcher (turn new videos into Markdown notes)
+After=network-online.target
+
+[Service]
+Type=simple
+# Optional file of environment variables (for example FRAMESCRIBE_API_KEY or
+# FRAMESCRIBE_OPENWEBUI_API_KEY). The leading '-' makes a missing file fine. Keep it private:
+# chmod 600 ~/.config/framescribe/env
+EnvironmentFile=-%h/.config/framescribe/env
+ExecStart=%h/.local/bin/framescribe watch %h/Videos/tutorials
+Restart=on-failure
+RestartSec=30
+
+# Run at low priority so the desktop stays responsive. Raise, lower or delete to taste.
+# (The `nice` key in config.toml is applied inside the process as well.)
+Nice=10
+# Optional resource caps, uncomment and tune for your machine:
+# CPUQuota=200%
+# MemoryMax=8G
+
+[Install]
+WantedBy=default.target

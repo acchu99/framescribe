@@ -49,3 +49,9 @@ def atomic_write_text(path: Path, text: str) -> None:
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+
+
+def title_from_stem(stem: str) -> str:
+    """Human title from a file stem: ``lesson_01-intro`` becomes ``Lesson 01 Intro``."""
+    words = re.sub(r"[_\-.\s]+", " ", stem).strip().split()
+    return " ".join(w if any(c.isupper() for c in w) else w.capitalize() for w in words) or stem

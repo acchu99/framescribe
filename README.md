@@ -2,13 +2,224 @@
 
 Turn tutorial and lecture videos into timestamped Markdown study notes, entirely on your own machine.
 
-framescribe transcribes the audio, picks out keyframes, reads on-screen text with OCR, optionally captions diagrams with a local vision model, summarizes everything in chunks, and writes one Markdown note per video with relative links to the keyframe images. Notes can optionally be synced to an Open WebUI Knowledge base.
+framescribe transcribes the audio, picks out keyframes, reads on-screen text (slides, terminals, code) with OCR, optionally describes diagrams with a local vision model, summarizes everything in time-bounded chunks, and writes one Markdown note per video with relative links to the keyframe images. Notes can optionally be synced into an Open WebUI Knowledge base so you can search them with RAG.
 
-**Status:** under construction. The repository currently holds the planning workspace; the package lands milestone by milestone.
+- **Local by default.** Speech-to-text runs on the CPU (faster-whisper, int8) and summaries come from a local [Ollama](https://ollama.com) model. Nothing leaves your machine unless you opt in.
+- **Resumable.** A SQLite ledger checkpoints every stage. Finished videos are skipped, and a crash resumes where it stopped without re-transcribing.
+- **Read-only sources.** Your video folders are never written to.
+- **Small-GPU friendly.** Stages run one at a time, models are unloaded between stages, and every resource knob is a setting.
 
-## Repository layout
+## What a note looks like
 
-This repository is organized as an ICM (Interpretable Context Methodology) workspace: folders are the architecture and every stage has a contract. Start at [AGENTS.md](AGENTS.md), then [CONTEXT.md](CONTEXT.md).
+```markdown
+---
+title: "Lesson 01"
+source: "course/lesson-01.mp4"
+duration: "12:34"
+---
+
+# Lesson 01
+
+## Executive Summary
+...
+
+## Timeline
+### [00:00] Why build systems exist
+- ...
+
+## Key Takeaways
+- ...
+
+## Extracted Code and Slides
+### [05:05] Code
+![Frame at 05:05](./assets/course-lesson-01/frame_0002.png)
+```
+
+OCR text and diagram captions are embedded in the note itself, so they stay searchable when the note is indexed by Open WebUI; the image links are for Markdown readers.
+
+## Install
+
+Requirements: Python 3.11 or newer and **ffmpeg** (with `ffprobe`) on your `PATH`, version 5.1 or newer.
+
+```bash
+# macOS
+brew install ffmpeg
+# Debian / Ubuntu
+sudo apt install ffmpeg
+# Arch-based distributions
+sudo pacman -S ffmpeg
+```
+
+Install framescribe with [uv](https://docs.astral.sh/uv/) (or plain pip). Heavy dependencies are optional extras, so install only what you use:
+
+```bash
+git clone https://github.com/<owner>/framescribe.git
+cd framescribe
+
+uv venv
+uv pip install -e ".[all]"          # everything: whisper + ocr + vision
+# or pick extras:
+uv pip install -e ".[whisper]"      # faster-whisper (speech to text)
+uv pip install -e ".[ocr]"          # rapidocr (on-screen text)
+uv pip install -e ".[vision]"       # Pillow (keyframe de-duplication)
+
+# as a standalone command:
+uv tool install ".[all]"
+```
+
+| Extra | Provides | Needed for |
+|---|---|---|
+| `whisper` | faster-whisper | transcription |
+| `ocr` | rapidocr-onnxruntime | reading slides and code from frames |
+| `vision` | Pillow | perceptual de-duplication of keyframes |
+| `all` | all of the above | the full pipeline |
+| `dev` | pytest, ruff | development |
+
+Missing extras fail with a message naming the extra to install.
+
+For the default local summarizer, install [Ollama](https://ollama.com) and pull a text model (the default is `llama3.2:3b`):
+
+```bash
+ollama pull llama3.2:3b
+```
+
+## Quickstart
+
+```bash
+# See what would happen, changing nothing:
+framescribe process ~/Videos/tutorials --dry-run
+
+# Process one video or a whole folder (recursive):
+framescribe process ~/Videos/tutorials/lesson-01.mp4
+framescribe process ~/Videos/tutorials
+
+# What has been done?
+framescribe status
+
+# Redo everything for a video:
+framescribe process ~/Videos/tutorials/lesson-01.mp4 --force
+```
+
+Notes land in `~/framescribe-notes/<slug>.md` with images under `~/framescribe-notes/assets/<slug>/`. The notes folder must not be inside the folder you scan.
+
+| Command | What it does |
+|---|---|
+| `process PATH...` | Process files or folders. Flags: `--config`, `--force`, `--vlm-mode off\|auto\|all`, `--sync/--no-sync`, `--dry-run` |
+| `watch DIR` | Keep running; process each video once its size has stopped changing. `--once` processes what is there and exits |
+| `status` | List videos in the ledger with their progress, errors and sync state |
+| `sync` | Push new or changed notes to Open WebUI. Flags: `--force`, `--dry-run` |
+| `config` | Print the effective configuration (secrets masked) |
+| `version` | Print the version |
+
+Exit codes: `0` success, `1` at least one video failed, `2` bad usage or configuration.
+
+## Configuration
+
+Settings come from, lowest to highest precedence: built-in defaults, a TOML file, `FRAMESCRIBE_*` environment variables, command-line flags.
+
+The file is read from `--config`, else `$FRAMESCRIBE_CONFIG`, else `$XDG_CONFIG_HOME/framescribe/config.toml` (default `~/.config/framescribe/config.toml`). Start from [examples/config.example.toml](examples/config.example.toml), which documents every setting.
+
+Environment variables are `FRAMESCRIBE_<KEY>` for top-level keys and `FRAMESCRIBE_<SECTION>_<KEY>` inside a section, for example `FRAMESCRIBE_WHISPER_MODEL=base` or `FRAMESCRIBE_CHUNKING_MAX_MINUTES=8`. Two shortcuts exist for the summarizer: `FRAMESCRIBE_MODEL` and `FRAMESCRIBE_API_KEY`. Lists are comma-separated.
+
+| Section | Controls |
+|---|---|
+| top level | `notes_dir`, `ledger_path` (default `$XDG_STATE_HOME/framescribe/ledger.db`), `work_dir`, `nice`, `ffmpeg_bin`, `video_extensions` |
+| `[whisper]` | model, `device`, `compute_type`, `cpu_threads`, language, beam size, VAD |
+| `[frames]` | `scene_threshold`, `min_interval_s`, `max_frames`, `dedup_hamming` |
+| `[ocr]` | on/off, confidence and minimum text length |
+| `[vlm]` | `mode` (`off`, `auto`, `all`), model, `keep_alive`, unload behaviour |
+| `[ollama]` | `host`, `keep_alive`, `num_ctx`, timeout |
+| `[llm]` | `provider`, `model`, `base_url`, `api_key`, temperature, `max_tokens` |
+| `[chunking]` | `max_minutes`, `max_tokens` |
+| `[openwebui]` | `enabled`, `base_url`, `api_key`, `knowledge_id` |
+| `[watch]` | `poll_interval_s`, `stable_seconds`, `recursive` |
+
+### Local by default, cloud optionally
+
+The default summarizer is a local Ollama model. To use a hosted model instead, set the provider, a model name, and an API key **in the environment** (not in a file you might commit):
+
+```bash
+export FRAMESCRIBE_LLM_PROVIDER=openai        # any OpenAI-compatible /chat/completions server
+# or: FRAMESCRIBE_LLM_PROVIDER=anthropic      # the Anthropic Messages API
+export FRAMESCRIBE_MODEL=<model-name>
+export FRAMESCRIBE_API_KEY=<your-key>
+# Compatible servers other than the default host:
+export FRAMESCRIBE_LLM_BASE_URL=http://localhost:8000/v1
+```
+
+When a cloud provider is selected, transcript text and on-screen text are sent to that provider. Transcription, OCR and the optional vision model always stay local. Keys are never logged or printed (`framescribe config` masks them).
+
+### Optional: Open WebUI Knowledge sync
+
+Off by default. Create a Knowledge base in Open WebUI, create an API key in your account settings, then:
+
+```toml
+[openwebui]
+enabled = true
+base_url = "http://localhost:3000"
+knowledge_id = "<knowledge-base-id>"
+```
+
+```bash
+export FRAMESCRIBE_OPENWEBUI_API_KEY=<your-key>
+framescribe process ~/Videos/tutorials --sync    # sync as notes are written
+framescribe sync                                  # or push everything pending later
+```
+
+Sync is idempotent. The ledger remembers each note's SHA-256 and the uploaded file's id: an unchanged note makes no requests; a changed note removes the old file from the Knowledge base, uploads the new one (waiting for processing and checking for errors) and attaches it. A `400 Duplicate content` answer is treated as already synced.
+
+## Run it in the background
+
+`framescribe watch DIR` polls a folder and waits until each file has stopped growing (`watch.stable_seconds`) before processing it, so half-copied recordings are never touched. Already-processed files are skipped through the ledger.
+
+To run it as a systemd **user** service:
+
+```bash
+mkdir -p ~/.config/systemd/user ~/.config/framescribe
+cp systemd/user/framescribe-watch.service ~/.config/systemd/user/
+$EDITOR ~/.config/systemd/user/framescribe-watch.service   # set the folder to watch
+# optional secrets and overrides, kept private:
+printf 'FRAMESCRIBE_API_KEY=...\n' > ~/.config/framescribe/env && chmod 600 ~/.config/framescribe/env
+systemctl --user daemon-reload
+systemctl --user enable --now framescribe-watch.service
+journalctl --user -u framescribe-watch -f
+```
+
+The unit uses `%h` for your home directory, reads the optional `EnvironmentFile=-%h/.config/framescribe/env`, and sets `Nice=10` (editable). To keep it running when you are logged out: `loginctl enable-linger "$USER"`.
+
+## Tips for low-VRAM GPUs (about 4 GB)
+
+- Leave `whisper.device = "cpu"` and `compute_type = "int8"` (the defaults). Speech recognition then never competes with the language model for VRAM. Use `base` instead of `small` if you want it faster.
+- Pick a small text model (roughly 3B parameters, 4-bit) and keep `ollama.num_ctx` modest; raise `chunking.max_tokens` only together with `num_ctx`.
+- Vision models are the heavy part. Keep `vlm.mode = "off"` for batch runs, or use `auto` so only text-poor frames (diagrams, charts) are captioned. The vision model is unloaded when its stage ends, so the text model can load.
+- Set `ollama.keep_alive = "0"` to free the model after every request if other programs need the GPU.
+- Lower `frames.max_frames` and raise `frames.min_interval_s` to cut OCR and vision work; set `nice` and `whisper.cpu_threads` to keep the machine responsive.
+
+## How it works
+
+Stages run strictly in sequence, per video, each writing a ledger checkpoint:
+
+1. **audio**: `ffmpeg` extracts 16 kHz mono WAV into a scratch directory.
+2. **transcript**: faster-whisper produces timestamped segments.
+3. **frames**: the `ffmpeg` scene-change filter picks candidates (with a minimum interval); a perceptual difference hash drops near-duplicates; survivors become `assets/<slug>/frame_XXXX.png`.
+4. **vision**: OCR on each frame (and optional VLM captions), aligned to transcript segments by timestamp.
+5. **notes**: chunks are summarized map-reduce style and rendered to Markdown.
+6. **owui_sync** (optional): upload to Open WebUI.
+
+## Development
+
+```bash
+uv venv
+uv pip install -e ".[dev]"
+.venv/bin/pytest -q
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+python3 _tools/links.py          # checks relative links in the Markdown docs
+```
+
+The test suite needs none of the optional extras, no `ffmpeg`, no GPU and no network: subprocess calls, speech and OCR engines, Ollama, OpenAI-compatible and Anthropic endpoints, and Open WebUI are all faked (HTTP via `httpx.MockTransport`). One test reads real pixels and is skipped when Pillow is absent. The golden note layout in `tests/golden/` can be regenerated with `UPDATE_GOLDEN=1 pytest tests/test_render.py` after an intentional change.
+
+The repository is also an ICM (Interpretable Context Methodology) workspace: [AGENTS.md](AGENTS.md) and [CONTEXT.md](CONTEXT.md) describe the build pipeline under `stages/`, and [_shared/ground-rules.md](_shared/ground-rules.md) holds the rules for contributors, including the public-repository rules (no personal data, nothing hardware-specific hardcoded).
 
 ## License
 

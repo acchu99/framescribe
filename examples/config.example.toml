@@ -1,0 +1,108 @@
+# framescribe example configuration.
+#
+# Copy to ~/.config/framescribe/config.toml (or pass --config). Every key is optional; the
+# values below are the defaults. Precedence, lowest to highest: defaults, this file,
+# FRAMESCRIBE_* environment variables, command-line flags.
+#
+# Environment variable names: FRAMESCRIBE_<KEY> for top-level keys and
+# FRAMESCRIBE_<SECTION>_<KEY> inside a section, e.g. FRAMESCRIBE_WHISPER_MODEL=base.
+# Shortcuts for the summarizer: FRAMESCRIBE_MODEL and FRAMESCRIBE_API_KEY.
+# Lists are comma-separated in the environment: FRAMESCRIBE_VIDEO_EXTENSIONS=mp4,mkv
+
+# --- where things go -----------------------------------------------------------------------
+# Notes (<slug>.md) and keyframe images (assets/<slug>/frame_XXXX.png) are written here.
+# This must NOT be inside a folder you point framescribe at: sources are read-only.
+notes_dir = "~/framescribe-notes"
+# Progress ledger. Default is $XDG_STATE_HOME/framescribe/ledger.db, i.e.
+# ~/.local/state/framescribe/ledger.db; uncomment to override.
+# ledger_path = "~/.local/state/framescribe/ledger.db"
+# Scratch space for extracted audio while a video is in progress (default: next to the ledger).
+# work_dir = "~/.local/state/framescribe/work"
+
+# Process priority (0-19, higher is nicer to other programs). Unset leaves it untouched.
+# nice = 10
+
+# Binaries, resolved through PATH unless you give a full path.
+ffmpeg_bin = "ffmpeg"
+ffprobe_bin = "ffprobe"
+
+# File extensions treated as videos.
+video_extensions = [".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v"]
+log_level = "INFO"
+
+# --- speech to text (needs the `whisper` extra) --------------------------------------------
+[whisper]
+backend = "faster-whisper"
+model = "small"          # tiny, base, small, medium, large-v3, or a local model path
+device = "cpu"           # "cpu" keeps GPU memory free for the language model; "cuda" or "auto"
+compute_type = "int8"    # int8 on CPU; float16 or int8_float16 on a GPU
+cpu_threads = 0          # 0 lets the engine choose
+# language = "en"        # unset to auto-detect
+beam_size = 5
+vad_filter = true        # skip silence
+# model_dir = "~/.cache/framescribe/whisper"   # where downloaded models are stored
+
+# --- keyframes (needs ffmpeg; the `vision` extra for de-duplication) ------------------------
+[frames]
+scene_threshold = 0.3    # ffmpeg scene-change score, 0-1; lower captures more frames
+min_interval_s = 5.0     # never keep frames closer together than this
+max_frames = 80          # hard cap per video, spread evenly
+dedup_hamming = 6        # frames within this many differing hash bits count as duplicates
+hash_size = 8            # dHash is hash_size x hash_size bits
+ffmpeg_threads = 0       # 0 lets ffmpeg choose
+
+# --- on-screen text (needs the `ocr` extra) --------------------------------------------------
+[ocr]
+enabled = true
+min_confidence = 0.5     # drop text the OCR engine is less sure about
+min_chars = 20           # shorter text is not turned into a slide or code block
+
+# --- optional vision-language model for diagrams -------------------------------------------
+[vlm]
+mode = "off"             # off: OCR only; auto: caption frames with little text; all: every frame
+model = "qwen2.5vl:3b"   # any vision model your Ollama server has
+auto_max_chars = 40      # in auto mode, frames with less OCR text than this are captioned
+keep_alive = "5m"        # how long Ollama keeps the model loaded between frames
+unload_after = true      # free the model when the vision stage ends
+timeout_s = 300
+# prompt = "Describe this video frame for study notes. ..."
+
+# --- Ollama (default local LLM server, also used by the VLM) -------------------------------
+[ollama]
+host = "http://localhost:11434"
+keep_alive = "5m"        # "0" unloads the text model right after each request
+# num_ctx = 8192         # context window; raise it if you raise chunking.max_tokens
+timeout_s = 600
+
+# --- summarizer ----------------------------------------------------------------------------
+[llm]
+provider = "ollama"      # ollama (local, default), openai (any compatible server), anthropic
+# model = "llama3.2:3b"  # required for openai and anthropic; defaults to llama3.2:3b on ollama
+# base_url = "https://api.openai.com/v1"   # override for compatible servers or proxies
+# API key: prefer the environment (FRAMESCRIBE_API_KEY). Never commit a key.
+# api_key = ""
+temperature = 0.2
+max_tokens = 1024        # reply length limit per request
+timeout_s = 600
+anthropic_version = "2023-06-01"
+
+# --- chunking --------------------------------------------------------------------------------
+[chunking]
+max_minutes = 12.0       # longest stretch of video summarized in one request
+max_tokens = 3500        # input budget per request (estimated)
+chars_per_token = 4.0
+
+# --- optional Open WebUI Knowledge sync (off by default) ------------------------------------
+[openwebui]
+enabled = false
+base_url = "http://localhost:3000"
+# knowledge_id = "<id of an existing Knowledge base>"
+# API key: prefer FRAMESCRIBE_OPENWEBUI_API_KEY in the environment.
+# api_key = ""
+timeout_s = 300
+
+# --- watcher ---------------------------------------------------------------------------------
+[watch]
+poll_interval_s = 5.0
+stable_seconds = 15.0    # a file must stay the same size this long before it is processed
+recursive = true

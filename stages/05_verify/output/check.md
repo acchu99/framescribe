@@ -1,1 +1,1 @@
-fail: not started; manual smoke test (M5) is pending
+fail: manual smoke test (M5) pending; all automated checks pass
