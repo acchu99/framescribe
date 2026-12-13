@@ -15,18 +15,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from framescribe.chunker import chunk_timeline
 from framescribe.config import ConfigError, Settings
-from framescribe.errors import SyncError
+from framescribe.errors import FramescribeError, SyncError
 from framescribe.ffmpeg import Runner, build_audio_cmd, probe_duration, run_command
 from framescribe.frames import Hasher, KeyframeExtractor, dhash_image
 from framescribe.ledger import CORE_STAGES, Ledger, VideoRow, compute_fingerprint
 from framescribe.llm import LlmClient, make_llm_client
-from framescribe.models import Frame, FrameContext, NoteMeta, Segment
+from framescribe.metadata import VideoMetadata, metadata_path, save_metadata
+from framescribe.models import Frame, FrameContext, Segment
 from framescribe.ocr import OcrEngine, make_ocr_engine
 from framescribe.owui import OpenWebUISync
-from framescribe.render import render_markdown
-from framescribe.summarize import summarize_video
+from framescribe.summarize import render_note
 from framescribe.transcribe import Transcriber, make_transcriber
 from framescribe.util import atomic_write_text, sha256_bytes, slugify, title_from_stem
 from framescribe.vision import analyze_frames
@@ -39,6 +38,10 @@ Status = Literal["processed", "skipped", "failed", "dry-run"]
 
 def utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+def iso_utc(moment: datetime) -> str:
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 @dataclass
@@ -164,6 +167,7 @@ class Pipeline:
         required = [*CORE_STAGES, *(["owui_sync"] if with_sync else [])]
         pending = [s for s in required if s not in row.stages]
         if not pending and self._note_path(row).exists():
+            self._backfill_metadata(row)
             return VideoResult(
                 fp.rel_path, "skipped", cached=list(required), note_file=row.note_file
             )
@@ -186,6 +190,36 @@ class Pipeline:
 
     def _note_path(self, row: VideoRow) -> Path:
         return self.settings.notes_dir / (row.note_file or f"{row.slug}.md")
+
+    def _backfill_metadata(self, row: VideoRow) -> None:
+        """Write a missing metadata.json for a finished video from its ledger checkpoints.
+
+        Best effort and checkpoint-only: no backend runs, and a failure never fails the video.
+        """
+        assert self.backends is not None
+        path = metadata_path(self.settings.notes_dir, row.slug)
+        if path.exists():
+            return
+        transcript = self.ledger.stage_data(row.id, "transcript")
+        vision = self.ledger.stage_data(row.id, "vision")
+        if not transcript or vision is None:
+            return
+        try:
+            save_metadata(
+                path,
+                VideoMetadata(
+                    source=row.rel_path,
+                    slug=row.slug,
+                    title=title_from_stem(Path(row.rel_path).stem),
+                    duration_s=transcript.get("duration"),
+                    transcript_model=self.settings.whisper.model,
+                    extracted_at=iso_utc(self.backends.now()),
+                    segments=[Segment.from_dict(d) for d in transcript["segments"]],
+                    contexts=[FrameContext.from_dict(d) for d in vision],
+                ),
+            )
+        except (OSError, FramescribeError, KeyError, TypeError, ValueError):
+            log.warning("could not backfill metadata for %s", row.rel_path, exc_info=True)
 
     def _plan(self, root: Path, rel_path: str, force: bool, with_sync: bool) -> VideoResult:
         row = self.ledger.lookup(root, rel_path)
@@ -252,25 +286,30 @@ class Pipeline:
             led.mark_stage(row.id, "vision", [c.to_dict() for c in contexts])
             ran.append("vision")
 
+        # portable metadata: written whenever vision just ran, and backfilled for videos whose
+        # checkpoints predate it, so notes can later be regenerated without any extraction.
+        extraction = VideoMetadata(
+            source=row.rel_path,
+            slug=row.slug,
+            title=title_from_stem(Path(row.rel_path).stem),
+            duration_s=duration,
+            transcript_model=s.whisper.model,
+            extracted_at=iso_utc(b.now()),
+            segments=segments,
+            contexts=contexts,
+        )
+        meta_file = metadata_path(s.notes_dir, row.slug)
+        if "vision" in ran or not meta_file.exists():
+            save_metadata(meta_file, extraction)
+
         # notes
         note_path = s.notes_dir / f"{row.slug}.md"
         if stage_done("notes") and "vision" not in ran and note_path.exists():
             cached.append("notes")
         else:
-            title = title_from_stem(Path(row.rel_path).stem)
-            chunks = chunk_timeline(segments, contexts, s.chunking)
-            notes = summarize_video(b.llm, title, chunks, s.chunking)
-            notes.contexts = contexts
-            meta = NoteMeta(
-                source=row.rel_path,
-                slug=row.slug,
-                duration_s=duration,
-                generated_at=b.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
-                transcript_model=s.whisper.model,
-                summary_model=str(s.llm.model),
-                frame_count=len(frames),
+            text = render_note(
+                b.llm, extraction, s.chunking, s.ocr.min_chars, iso_utc(b.now()), str(s.llm.model)
             )
-            text = render_markdown(notes, meta, s.ocr.min_chars)
             atomic_write_text(note_path, text)
             led.set_note(row.id, note_path.name, sha256_bytes(text.encode("utf-8")))
             led.mark_stage(row.id, "notes", {"file": note_path.name})

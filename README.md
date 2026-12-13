@@ -100,18 +100,67 @@ framescribe status
 framescribe process ~/Videos/tutorials/lesson-01.mp4 --force
 ```
 
-Notes land in `~/framescribe-notes/<slug>.md` with images under `~/framescribe-notes/assets/<slug>/`. The notes folder must not be inside the folder you scan.
+Notes land in `~/framescribe-notes/<slug>.md` with images and a portable `metadata.json` under `~/framescribe-notes/assets/<slug>/`. The notes folder must not be inside the folder you scan.
 
 | Command | What it does |
 |---|---|
 | `process PATH...` | Process files or folders. Flags: `--config`, `--force`, `--vlm-mode off\|auto\|all`, `--sync/--no-sync`, `--dry-run` |
+| `resummarize [TARGET]` | Regenerate notes from `metadata.json` alone, e.g. with a different model; no video, ffmpeg, Whisper or OCR needed. Flags: `--all`, `--provider`, `--model`, `--sync`, `--dry-run`, `--config` |
 | `watch DIR` | Keep running; process each video once its size has stopped changing. `--once` processes what is there and exits |
 | `status` | List videos in the ledger with their progress, errors and sync state |
 | `sync` | Push new or changed notes to Open WebUI. Flags: `--force`, `--dry-run` |
 | `config` | Print the effective configuration (secrets masked) |
 | `version` | Print the version |
 
-Exit codes: `0` success, `1` at least one video failed, `2` bad usage or configuration.
+Exit codes: `0` success, `1` at least one video or note failed, `2` bad usage or configuration.
+
+## Portable extraction data and `resummarize`
+
+Alongside each note, framescribe writes `<notes_dir>/assets/<slug>/metadata.json`: the full timestamped transcript and every kept keyframe with its OCR text, optional diagram caption and the transcript segment it aligns to. It is written atomically (a temp file in the same directory, then a rename) once the `vision` stage finishes, before the note is summarized. Videos processed before this file existed get it written the next time they run through the notes stage (for example after `--force`), or on the next plain `process` run, which rebuilds a missing file from the ledger checkpoints without running any extraction. Every path in it is relative, never an absolute path on your machine, so the `assets/<slug>/` folder (the PNGs plus `metadata.json`) can be copied to another machine as-is.
+
+```json
+{
+  "schema_version": 1,
+  "source": "course/lesson-01.mp4",
+  "slug": "course-lesson-01",
+  "title": "Lesson 01",
+  "duration_s": 754.2,
+  "transcript_model": "small",
+  "extracted_at": "2026-01-02T03:04:05Z",
+  "segments": [{"start": 0.0, "end": 8.4, "text": "Welcome to the lesson."}],
+  "frames": [
+    {
+      "index": 1,
+      "timestamp_s": 305.0,
+      "path": "assets/course-lesson-01/frame_0001.png",
+      "ocr_text": "def build(): ...",
+      "vlm_caption": "",
+      "segment_index": 0,
+      "aligned_text": "Welcome to the lesson."
+    }
+  ]
+}
+```
+
+`segment_index` is the authoritative link into `segments`; `aligned_text` is a convenience copy. Loading validates the file: a missing or unsupported `schema_version`, malformed content, an absolute path or a frame path outside `assets/<slug>/` is rejected with a specific message.
+
+`resummarize` re-runs only the chunking, LLM summarization and Markdown rendering from that file. It never needs the original video, ffmpeg, Whisper, OCR or a vision model, so you can regenerate notes with a stronger model later, or on a different machine:
+
+```bash
+framescribe resummarize lesson-01 --provider anthropic --model <model-name>   # by slug
+framescribe resummarize ./copied/assets/lesson-01/metadata.json               # by path
+framescribe resummarize --all --model <model-name>                            # every note
+framescribe resummarize lesson-01 --dry-run                                   # preview only
+framescribe resummarize lesson-01 --sync                                      # then push to Open WebUI
+```
+
+- **Targets.** `TARGET` is a video slug (`<notes_dir>/assets/<slug>/metadata.json`, with `notes_dir` from your settings) or a path to a `metadata.json`. With `--all` the target is ignored and every `<notes_dir>/assets/*/metadata.json` is processed in sorted order.
+- **Where the note goes.** For a slug or `--all`: `<notes_dir>/<slug>.md`. For an explicit path laid out as `<dir>/assets/<slug>/metadata.json`: `<dir>/<slug>.md`, so a copied `assets/<slug>/` folder re-summarizes next to its own notes folder. The note is replaced atomically, and its front matter records the model actually used (`summary_model`).
+- **Provider and model.** `--provider` (`ollama`, `openai`, `anthropic`) and `--model` override `llm.provider` and `llm.model`; the usual `FRAMESCRIBE_*` variables and API key rules apply. Only the summarizer is built.
+- **Ledger.** If the video is tracked in the local ledger (same slug and source path, and the note lives in your configured notes folder), the stored note hash is updated and its Open WebUI sync marker is cleared, so the next `sync` replaces the old upload. A copied folder, a note in another notes folder, or a missing ledger file work without error and never add a ledger row.
+- **Sync.** Off unless you pass `--sync`, even when `openwebui.enabled` is true. With `--sync` the note is pushed right away and the ledger sync marker is updated for tracked videos. An untracked note has no previous upload to replace, so re-syncing it adds a new file to the Knowledge base.
+- **Dry run.** `--dry-run` validates the metadata and lists each note that would be written with the provider and model, without building a summarizer, calling any service or changing any file.
+- **Failures.** An unknown slug, a missing file or a path that is not laid out as `assets/<slug>/metadata.json` exits `2`. Invalid metadata, a summarizer error or a failed sync is reported for that note and exits `1` at the end; with `--all` the remaining notes are still processed.
 
 ## Configuration
 
@@ -202,8 +251,8 @@ Stages run strictly in sequence, per video, each writing a ledger checkpoint:
 1. **audio**: `ffmpeg` extracts 16 kHz mono WAV into a scratch directory.
 2. **transcript**: faster-whisper produces timestamped segments.
 3. **frames**: the `ffmpeg` scene-change filter picks candidates (with a minimum interval); a perceptual difference hash drops near-duplicates; survivors become `assets/<slug>/frame_XXXX.png`.
-4. **vision**: OCR on each frame (and optional VLM captions), aligned to transcript segments by timestamp.
-5. **notes**: chunks are summarized map-reduce style and rendered to Markdown.
+4. **vision**: OCR on each frame (and optional VLM captions), aligned to transcript segments by timestamp. The result is also saved as `assets/<slug>/metadata.json`.
+5. **notes**: chunks are summarized map-reduce style and rendered to Markdown. `framescribe resummarize` re-runs just this stage from `metadata.json`.
 6. **owui_sync** (optional): upload to Open WebUI.
 
 ## Development

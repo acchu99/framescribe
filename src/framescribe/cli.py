@@ -1,4 +1,4 @@
-"""Command-line entry point: process, watch, status, sync, config, version."""
+"""Command-line entry point: process, resummarize, watch, status, sync, config, version."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from framescribe import __version__
 from framescribe.config import ConfigError, Settings, load_settings
 from framescribe.errors import FramescribeError
 from framescribe.ledger import CORE_STAGES, Ledger, VideoRow
+from framescribe.llm import make_llm_client
 from framescribe.pipeline import (
     Pipeline,
     VideoResult,
@@ -23,6 +24,11 @@ from framescribe.pipeline import (
     discover_videos,
     ensure_outputs_outside,
     sync_pending,
+)
+from framescribe.resummarize import (
+    ResummarizeResult,
+    resolve_targets,
+    resummarize_all,
 )
 from framescribe.watcher import Watcher
 
@@ -38,6 +44,12 @@ class VlmMode(StrEnum):
     off = "off"
     auto = "auto"
     all = "all"
+
+
+class Provider(StrEnum):
+    ollama = "ollama"
+    openai = "openai"
+    anthropic = "anthropic"
 
 
 ConfigOption = Annotated[
@@ -64,10 +76,18 @@ def _fail(message: str, code: int = 2) -> typer.Exit:
     return typer.Exit(code)
 
 
-def _load(config: Path | None, vlm_mode: VlmMode | None = None) -> Settings:
-    overrides: dict[str, Any] | None = {"vlm": {"mode": vlm_mode.value}} if vlm_mode else None
+def _load(
+    config: Path | None,
+    vlm_mode: VlmMode | None = None,
+    llm: dict[str, str] | None = None,
+) -> Settings:
+    overrides: dict[str, Any] = {}
+    if vlm_mode:
+        overrides["vlm"] = {"mode": vlm_mode.value}
+    if llm:
+        overrides["llm"] = llm
     try:
-        settings = load_settings(config, overrides=overrides)
+        settings = load_settings(config, overrides=overrides or None)
     except ConfigError as exc:
         raise _fail(str(exc)) from exc
     logging.basicConfig(
@@ -138,6 +158,82 @@ def process(
     if not results:
         typer.echo("no videos found")
     typer.echo(f"{len(results)} video(s): {failed} failed")
+    if failed:
+        raise typer.Exit(1)
+
+
+def _report_resummarize(result: ResummarizeResult, settings: Settings) -> None:
+    if result.status == "failed":
+        typer.echo(f"[failed]       {result.label}: {result.error}", err=True)
+    elif result.status == "dry-run":
+        llm = settings.llm
+        typer.echo(
+            f"[dry-run]      {result.label}  would write {result.note_path}"
+            f"  (provider: {llm.provider}, model: {llm.model})"
+        )
+    else:
+        extra = f"  sync: {result.sync_action}" if result.sync_action else ""
+        typer.echo(
+            f"[resummarized] {result.label} -> {result.note_path}"
+            f"  (model: {settings.llm.model}, ledger: {result.ledger}){extra}"
+        )
+
+
+@app.command()
+def resummarize(
+    target: Annotated[
+        str | None,
+        typer.Argument(
+            help="A video slug in the notes folder, or a path to a metadata.json. "
+            "Ignored with --all."
+        ),
+    ] = None,
+    config: ConfigOption = None,
+    all_targets: Annotated[
+        bool, typer.Option("--all", help="Re-summarize every assets/*/metadata.json.")
+    ] = False,
+    provider: Annotated[
+        Provider | None, typer.Option("--provider", help="Override llm.provider.")
+    ] = None,
+    model: Annotated[str | None, typer.Option("--model", help="Override llm.model.")] = None,
+    sync: Annotated[
+        bool, typer.Option("--sync", help="Push the regenerated notes to Open WebUI.")
+    ] = False,
+    dry_run: DryRunOption = False,
+) -> None:
+    """Regenerate notes from metadata.json only (no video, ffmpeg, Whisper or OCR needed)."""
+    llm_overrides = {}
+    if provider:
+        llm_overrides["provider"] = provider.value
+    if model:
+        llm_overrides["model"] = model
+    settings = _load(config, llm=llm_overrides)
+    try:
+        targets = resolve_targets(settings, target, all_targets)
+        llm = None if dry_run else make_llm_client(settings.llm, settings.ollama)
+        sync_client = build_sync(settings) if sync and not dry_run else None
+        # An absent ledger is not an error and is never created here.
+        use_ledger = not dry_run and settings.ledger_path.exists()
+        ledger = Ledger(settings.ledger_path) if use_ledger else None
+        try:
+            results = resummarize_all(
+                targets,
+                settings,
+                llm,
+                ledger,
+                sync_client,
+                dry_run,
+                on_result=lambda r: _report_resummarize(r, settings),
+            )
+        finally:
+            if ledger is not None:
+                ledger.close()
+    except FramescribeError as exc:
+        raise _fail(str(exc)) from exc
+    failed = sum(r.status == "failed" for r in results)
+    if not results:
+        typer.echo("no metadata.json files found")
+    typer.echo(f"{len(results)} note(s): {failed} failed")
     if failed:
         raise typer.Exit(1)
 

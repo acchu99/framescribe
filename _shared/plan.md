@@ -15,7 +15,9 @@ The pipeline is strictly sequential so a small GPU never has to hold a speech mo
 5. **Chunked summarization.** Transcript plus aligned visual context is cut into time- and token-bounded chunks (about 10-15 minutes or 3-4k tokens, configurable) and summarized map-reduce style. Default provider: local Ollama. Optional: an OpenAI-compatible endpoint or the Anthropic Messages API, selected by configuration or environment.
 6. **Markdown and optional Open WebUI sync.** Write `<notes_dir>/<slug>.md` with YAML frontmatter, Executive Summary, `[MM:SS]` sections, Key Takeaways, extracted code and slide blocks, and relative image links. If enabled, sync idempotently to an Open WebUI Knowledge base: compare the note hash to the ledger, remove the previously uploaded file, upload, attach, record the new file id and hash, and tolerate a `400 Duplicate content` response.
 
-CLI: `process <file|dir>` (`--config`, `--force`, `--vlm-mode`, `--sync`, `--dry-run`), `watch <dir>` (waits for file-size stability, ledger-backed), `status`, `sync`. A generic `systemd --user` unit template uses `%h` and an optional `EnvironmentFile`.
+7. **Portable metadata and re-summarization.** When the visual stage finishes, write `assets/<slug>/metadata.json` atomically: schema version, relative source path, transcript segments and every kept frame with OCR text, caption and aligned segment, with relative paths only so the folder can be copied to another machine. `resummarize` reads only this file to regenerate a note with another provider or model, without the video, `ffmpeg`, Whisper or OCR; it updates the ledger note hash and sync marker when the video is tracked and tolerates an absent ledger.
+
+CLI: `process <file|dir>` (`--config`, `--force`, `--vlm-mode`, `--sync`, `--dry-run`), `resummarize [target]` (`--all`, `--provider`, `--model`, `--sync`, `--dry-run`), `watch <dir>` (waits for file-size stability, ledger-backed), `status`, `sync`. A generic `systemd --user` unit template uses `%h` and an optional `EnvironmentFile`.
 
 ## 2. Trade-offs and risks
 

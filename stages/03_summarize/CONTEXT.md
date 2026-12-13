@@ -12,6 +12,7 @@ Do NOT load: CLI, ledger or watcher code.
 ## Process
 1. If an input is missing or empty, stop and say which.
 2. Implement the time- and token-bounded chunker, the Ollama, OpenAI-compatible and Anthropic clients, the map-reduce summarizer, the Markdown renderer and the Open WebUI sync client.
+2a. Expose note generation as one function over `metadata.json` data (`render_note`), shared by the pipeline and by `resummarize`.
 3. Pin the note layout with a golden snapshot test; mock all HTTP with `httpx.MockTransport`.
 4. Record the modules and tests in `output/summarize-summary.md`.
 

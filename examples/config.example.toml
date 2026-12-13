@@ -10,7 +10,8 @@
 # Lists are comma-separated in the environment: FRAMESCRIBE_VIDEO_EXTENSIONS=mp4,mkv
 
 # --- where things go -----------------------------------------------------------------------
-# Notes (<slug>.md) and keyframe images (assets/<slug>/frame_XXXX.png) are written here.
+# Notes (<slug>.md), keyframe images (assets/<slug>/frame_XXXX.png) and the portable
+# assets/<slug>/metadata.json (read by `framescribe resummarize`) are written here.
 # This must NOT be inside a folder you point framescribe at: sources are read-only.
 notes_dir = "~/framescribe-notes"
 # Progress ledger. Default is $XDG_STATE_HOME/framescribe/ledger.db, i.e.

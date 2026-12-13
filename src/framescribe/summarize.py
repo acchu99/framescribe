@@ -5,9 +5,12 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
+from framescribe.chunker import chunk_timeline
 from framescribe.config import ChunkingSettings
 from framescribe.llm import LlmClient
-from framescribe.models import Chunk, Notes, Section, format_timestamp
+from framescribe.metadata import VideoMetadata
+from framescribe.models import Chunk, NoteMeta, Notes, Section, format_timestamp
+from framescribe.render import render_markdown
 
 MAP_SYSTEM = (
     "You write concise study notes from one section of a video. Use only the transcript and "
@@ -105,3 +108,27 @@ def summarize_video(
     reply = client.complete(REDUCE_SYSTEM, reduce_user)
     summary, takeaways = parse_reduce(reply, [s.title for s in sections])
     return Notes(title=video_title, summary=summary, sections=sections, takeaways=takeaways)
+
+
+def render_note(
+    client: LlmClient,
+    data: VideoMetadata,
+    chunking: ChunkingSettings,
+    min_block_chars: int,
+    generated_at: str,
+    summary_model: str,
+) -> str:
+    """Chunk, summarize and render one video's note from its extraction metadata."""
+    chunks = chunk_timeline(data.segments, data.contexts, chunking)
+    notes = summarize_video(client, data.title, chunks, chunking)
+    notes.contexts = data.contexts
+    meta = NoteMeta(
+        source=data.source,
+        slug=data.slug,
+        duration_s=data.duration_s,
+        generated_at=generated_at,
+        transcript_model=data.transcript_model,
+        summary_model=summary_model,
+        frame_count=len(data.contexts),
+    )
+    return render_markdown(notes, meta, min_block_chars)

@@ -26,6 +26,10 @@ class SyncError(FramescribeError):
     """Open WebUI sync failed."""
 
 
+class MetadataError(FramescribeError):
+    """A metadata.json file is missing, malformed or uses an unsupported schema version."""
+
+
 def import_optional(module: str, extra: str) -> ModuleType:
     """Import ``module`` or explain which extra provides it."""
     try:
