@@ -16,6 +16,7 @@ The decisions stages 02 to 04 implement. Source of truth for intent is [the plan
 | `chunker.py` | time- and token-bounded chunks |
 | `llm.py` | Ollama, OpenAI-compatible and Anthropic clients behind one protocol |
 | `summarize.py`, `render.py` | map-reduce summary; Markdown note renderer |
+| `util.py` | slugs, hashing, atomic writes |
 | `owui.py` | idempotent Open WebUI Knowledge sync |
 | `ledger.py`, `pipeline.py`, `watcher.py`, `cli.py` | resumable state, orchestration, debounced watcher, commands |
 

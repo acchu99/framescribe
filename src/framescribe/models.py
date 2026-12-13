@@ -78,3 +78,35 @@ class Chunk:
     end: float
     segments: list[Segment] = field(default_factory=list)
     frames: list[FrameContext] = field(default_factory=list)
+
+
+@dataclass
+class Section:
+    """One summarized chunk of the video."""
+
+    start: float
+    end: float
+    title: str
+    body: str
+
+
+@dataclass
+class Notes:
+    """Everything the renderer needs besides metadata."""
+
+    title: str
+    summary: str
+    sections: list[Section] = field(default_factory=list)
+    takeaways: list[str] = field(default_factory=list)
+    contexts: list[FrameContext] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class NoteMeta:
+    source: str  # path relative to the scanned root, never absolute
+    slug: str
+    duration_s: float | None
+    generated_at: str  # ISO 8601 UTC, injected so output is reproducible
+    transcript_model: str
+    summary_model: str
+    frame_count: int

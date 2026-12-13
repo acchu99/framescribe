@@ -1,0 +1,107 @@
+"""Map-reduce summarization: one section per chunk, then an overall summary and takeaways."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+
+from framescribe.config import ChunkingSettings
+from framescribe.llm import LlmClient
+from framescribe.models import Chunk, Notes, Section, format_timestamp
+
+MAP_SYSTEM = (
+    "You write concise study notes from one section of a video. Use only the transcript and "
+    "on-screen context provided. Reply in exactly this format:\n"
+    "TITLE: <a short descriptive title>\n"
+    "<3-8 Markdown bullet points covering the key ideas, commands and terms>"
+)
+REDUCE_SYSTEM = (
+    "You combine section notes from one video into a final summary. Reply in exactly this "
+    "format:\n"
+    "SUMMARY:\n<one or two short paragraphs>\n"
+    "KEY TAKEAWAYS:\n<4-8 Markdown bullet points>"
+)
+_TITLE = re.compile(r"^\s*(?:#+\s*)?(?:\*\*)?title(?:\*\*)?\s*:\s*(.+?)\s*$", re.IGNORECASE)
+_SUMMARY_HEADER = re.compile(r"^\s*(?:#+\s*)?\**summary\**\s*:?\s*\**\s*$", re.IGNORECASE)
+_SUMMARY_INLINE = re.compile(r"^\s*\**summary\**\s*:\s*\**\s*(\S.*)$", re.IGNORECASE)
+_TAKEAWAYS = re.compile(r"^\s*(?:#+\s*)?\**key takeaways\**\s*:?\s*\**\s*$", re.IGNORECASE)
+_BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*\S)\s*$")
+
+
+def build_chunk_prompt(chunk: Chunk, video_title: str) -> str:
+    """Transcript lines and visual context merged in time order, each with a ``[MM:SS]`` stamp."""
+    events: list[tuple[float, int, str]] = []
+    for seg in chunk.segments:
+        events.append((seg.start, 0, f"[{format_timestamp(seg.start)}] {seg.text}"))
+    for ctx in chunk.frames:
+        stamp = format_timestamp(ctx.frame.timestamp)
+        if ctx.ocr_text:
+            events.append((ctx.frame.timestamp, 1, f"[{stamp}] ON-SCREEN TEXT: {ctx.ocr_text}"))
+        if ctx.caption:
+            events.append((ctx.frame.timestamp, 1, f"[{stamp}] DIAGRAM: {ctx.caption}"))
+    body = "\n".join(text for _t, _o, text in sorted(events))
+    span = f"{format_timestamp(chunk.start)}-{format_timestamp(chunk.end)}"
+    return f"Video: {video_title}\nSection {chunk.index + 1}, {span}\n\n{body}"
+
+
+def parse_section(text: str, fallback_title: str) -> tuple[str, str]:
+    """Split a map reply into (title, body); tolerate a missing TITLE line."""
+    lines = text.strip().splitlines()
+    for i, line in enumerate(lines):
+        match = _TITLE.match(line)
+        if match:
+            body = "\n".join(lines[:i] + lines[i + 1 :]).strip()
+            return match.group(1).strip("*# "), body
+    return fallback_title, "\n".join(lines).strip()
+
+
+def parse_reduce(text: str, fallback_takeaways: Sequence[str]) -> tuple[str, list[str]]:
+    """Split a reduce reply into (summary, takeaways); tolerate missing markers."""
+    summary_lines: list[str] = []
+    takeaways: list[str] = []
+    in_takeaways = False
+    for line in text.strip().splitlines():
+        if _TAKEAWAYS.match(line):
+            in_takeaways = True
+        elif in_takeaways:
+            bullet = _BULLET.match(line)
+            if bullet:
+                takeaways.append(bullet.group(1))
+        elif not summary_lines and _SUMMARY_HEADER.match(line):
+            continue
+        elif not summary_lines and _SUMMARY_INLINE.match(line):
+            summary_lines.append(_SUMMARY_INLINE.match(line).group(1))  # type: ignore[union-attr]
+        else:
+            summary_lines.append(line)
+    return "\n".join(summary_lines).strip(), takeaways or list(fallback_takeaways)
+
+
+def _fit_sections(sections: Sequence[Section], settings: ChunkingSettings) -> str:
+    """Render section notes for the reduce step, trimming each to share the token budget."""
+    budget_chars = int(settings.max_tokens * settings.chars_per_token)
+    per_section = max(200, budget_chars // max(len(sections), 1))
+    parts = []
+    for s in sections:
+        body = s.body if len(s.body) <= per_section else s.body[:per_section].rstrip() + " ..."
+        parts.append(f"[{format_timestamp(s.start)}] {s.title}\n{body}")
+    return "\n\n".join(parts)
+
+
+def summarize_video(
+    client: LlmClient,
+    video_title: str,
+    chunks: Sequence[Chunk],
+    settings: ChunkingSettings,
+) -> Notes:
+    """Summarize each chunk (map), then merge into one summary plus takeaways (reduce)."""
+    sections: list[Section] = []
+    for chunk in chunks:
+        reply = client.complete(MAP_SYSTEM, build_chunk_prompt(chunk, video_title))
+        title, body = parse_section(reply, f"Section {chunk.index + 1}")
+        sections.append(Section(chunk.start, chunk.end, title, body))
+    if not sections:
+        return Notes(title=video_title, summary="No speech was detected in this video.")
+    reduce_user = f"Video: {video_title}\n\n{_fit_sections(sections, settings)}"
+    reply = client.complete(REDUCE_SYSTEM, reduce_user)
+    summary, takeaways = parse_reduce(reply, [s.title for s in sections])
+    return Notes(title=video_title, summary=summary, sections=sections, takeaways=takeaways)

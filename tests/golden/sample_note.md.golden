@@ -1,0 +1,63 @@
+---
+title: "Intro to \"Build\" Systems"
+source: "course/lesson-01.mp4"
+slug: "course-lesson-01"
+duration: "12:34"
+generated: "2026-01-02T03:04:05Z"
+transcript_model: "small"
+summary_model: "local-model"
+frames: 4
+tags: [framescribe, video-notes]
+---
+
+# Intro to "Build" Systems
+
+## Executive Summary
+
+A short tour of how a build system turns sources into artifacts.
+
+## Timeline
+
+### [00:00] Why build systems exist
+
+- Automates repeated steps
+- Tracks inputs
+
+### [05:00] Running the build
+
+- Run `make all`
+- Read the output
+
+## Key Takeaways
+
+- Declare inputs and outputs
+- Prefer incremental builds
+
+## Extracted Code and Slides
+
+### [00:12] Slide
+
+![Frame at 00:12](./assets/course-lesson-01/frame_0001.png)
+
+```text
+Agenda
+Why build systems
+Making it incremental
+```
+
+### [05:05] Code
+
+![Frame at 05:05](./assets/course-lesson-01/frame_0002.png)
+
+```
+all: main.o
+	cc -o app main.o
+clean:
+	rm -f app *.o
+```
+
+### [10:40] Diagram
+
+![Frame at 10:40](./assets/course-lesson-01/frame_0003.png)
+
+*Diagram description:* Dependency graph from sources to the final binary.
