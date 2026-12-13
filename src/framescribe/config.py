@@ -171,6 +171,7 @@ class Settings(_Section):
     work_dir: Path = Field(default_factory=default_work_dir)
     nice: int | None = Field(None, ge=0, le=19, description="process niceness; unset keeps default")
     ffmpeg_bin: str = "ffmpeg"
+    ffprobe_bin: str = "ffprobe"
     video_extensions: list[str] = Field(
         default_factory=lambda: [".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v"]
     )

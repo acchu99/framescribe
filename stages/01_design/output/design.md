@@ -11,7 +11,8 @@ The decisions stages 02 to 04 implement. Source of truth for intent is [the plan
 | `transcribe.py` | `Transcriber` protocol, lazy faster-whisper adapter, segment parsing |
 | `frames.py` | keyframe selection, pure-Python dHash, Hamming dedup |
 | `ocr.py`, `vlm.py` | OCR engine protocol with lazy adapter; Ollama captioning and mode logic |
-| `align.py` | map frames to transcript segments by timestamp |
+| `align.py`, `vision.py` | map frames to transcript segments by timestamp; the OCR plus VLM stage |
+| `models.py`, `errors.py` | shared data types; exception types and the lazy optional-import helper |
 | `chunker.py` | time- and token-bounded chunks |
 | `llm.py` | Ollama, OpenAI-compatible and Anthropic clients behind one protocol |
 | `summarize.py`, `render.py` | map-reduce summary; Markdown note renderer |
