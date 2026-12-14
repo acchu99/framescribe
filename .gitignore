@@ -25,3 +25,12 @@ venv/
 /notes/
 /assets/
 /framescribe-notes/
+
+# Local input media
+inbox/
+*.mp4
+*.mkv
+*.webm
+*.mov
+*.avi
+*.m4v

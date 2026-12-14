@@ -1,1 +1,1 @@
-fail: manual smoke test (M5) pending; all automated checks pass
+pass: manual smoke test (M5) done; all automated checks pass
