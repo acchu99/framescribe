@@ -14,11 +14,11 @@ Do NOT load: stage reference material beyond the summaries.
 2. Run, from the workspace root with the project virtual environment: `python -m pytest -q`, `ruff check .`, `ruff format --check .`, `python3 _tools/links.py`.
 3. Run the public-repo audit from the ground rules (a `git grep` of tracked and staged files for the maintainer's private deny-list); it must print nothing.
 4. Record results in `output/verification.md`.
-5. Manual step (pending, never automated, M5): a maintainer runs the tool read-only against one real video on a real machine, then confirms the source folder is unchanged, the note and keyframe images are valid, memory and VRAM stay within limits, and optional Open WebUI sync succeeds.
+5. Manual step (done, passed; never automated, M5): a maintainer ran the tool read-only against one real video on a real machine, then confirmed the source folder is unchanged, the note and keyframe images are valid, memory and VRAM stay within limits, and optional Open WebUI sync succeeds.
 
 ## Outputs
 - `verification.md` -> `output/`
 - `check.md` -> `output/` (first line `pass` or `fail: <why>`)
 
 ## Check
-Steps 2 and 3 are scripted and must pass. The manual smoke test is a person's act; until it is done, `check.md` stays `fail: manual smoke test pending` even when the automated steps pass.
+Steps 2 and 3 are scripted and must pass. The manual smoke test is a person's act; if it has not been done, `check.md` stays `fail: manual smoke test pending` even when the automated steps pass. The manual smoke test (M5) has now been done and passed, so `check.md` is `pass`.
