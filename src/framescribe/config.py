@@ -179,6 +179,14 @@ class WatchSettings(_Section):
     recursive: bool = True
 
 
+class OutputSettings(_Section):
+    pdf: bool = Field(True, description="render a PDF for every note")
+    keep_markdown: bool = Field(False, description="keep the .md once the PDF is verified")
+    keep_artifacts: bool = Field(
+        False, description="keep slide images, assets folder and metadata.json after the PDF"
+    )
+
+
 class Settings(_Section):
     notes_dir: Path = Field(default_factory=default_notes_dir)
     ledger_path: Path = Field(default_factory=default_ledger_path)
@@ -200,6 +208,16 @@ class Settings(_Section):
     chunking: ChunkingSettings = Field(default_factory=ChunkingSettings)
     openwebui: OpenWebUISettings = Field(default_factory=OpenWebUISettings)
     watch: WatchSettings = Field(default_factory=WatchSettings)
+    output: OutputSettings = Field(default_factory=OutputSettings)
+
+    @property
+    def archive_dir(self) -> Path:
+        """Private copy of metadata.json and slide images, outside the notes folder.
+
+        Laid out like a notes folder (``assets/<slug>/...``) so ``resummarize`` can work after
+        the per-video artifacts were removed from ``notes_dir``.
+        """
+        return self.ledger_path.parent / "archive"
 
     @field_validator("notes_dir", "ledger_path", "work_dir")
     @classmethod

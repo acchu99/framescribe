@@ -10,8 +10,9 @@
 # Lists are comma-separated in the environment: FRAMESCRIBE_VIDEO_EXTENSIONS=mp4,mkv
 
 # --- where things go -----------------------------------------------------------------------
-# Notes (<slug>.md), keyframe images (assets/<slug>/frame_XXXX.png) and the portable
-# assets/<slug>/metadata.json (read by `framescribe resummarize`) are written here.
+# Each video ends up as <slug>.pdf here (see [output]). While a video is processed, its Markdown
+# note (<slug>.md), keyframe images (assets/<slug>/frame_XXXX.png) and assets/<slug>/metadata.json
+# are written here too; they are removed once the PDF is verified, unless you keep them.
 # This must NOT be inside a folder you point framescribe at: sources are read-only.
 notes_dir = "~/framescribe-notes"
 # Progress ledger. Default is $XDG_STATE_HOME/framescribe/ledger.db, i.e.
@@ -30,6 +31,17 @@ ffprobe_bin = "ffprobe"
 # File extensions treated as videos.
 video_extensions = [".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v"]
 log_level = "INFO"
+
+# --- final output -----------------------------------------------------------------------------
+# A Letter-size PDF with the slide images embedded is rendered after the Markdown note (needs
+# WeasyPrint and its system libraries, see the README). Once the PDF is verified, the .md and all
+# per-video artifacts are deleted so only <slug>.pdf remains. If PDF export fails, everything is kept.
+# `framescribe resummarize` keeps working: metadata and slide images are first copied to a private
+# archive next to the ledger (outside notes_dir).
+[output]
+pdf = true               # false: keep the old behaviour (Markdown note + assets only)
+keep_markdown = false    # true: keep <slug>.md next to the PDF (its slide images are kept too)
+keep_artifacts = false   # true: keep assets/<slug>/ (frames and metadata.json) for debugging
 
 # --- speech to text (needs the `whisper` extra) --------------------------------------------
 [whisper]
