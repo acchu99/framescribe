@@ -25,6 +25,7 @@ class Harness:
             f'notes_dir = "{tmp_path / "notes"}"\n'
             f'ledger_path = "{tmp_path / "state" / "ledger.db"}"\n'
             f'work_dir = "{tmp_path / "state" / "work"}"\n'
+            "output = { pdf = false }\n"
             "[watch]\nstable_seconds = 0\npoll_interval_s = 0.01\n",
             encoding="utf-8",
         )

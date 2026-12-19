@@ -28,7 +28,11 @@ class Env:
     """A processed video, plus fakes for the only backends resummarize may build."""
 
     def __init__(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra_config: str = ""
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        extra_config: str = "",
+        pdf: bool = False,
     ) -> None:
         self.tmp = tmp_path
         self.settings = make_settings(tmp_path)
@@ -39,6 +43,7 @@ class Env:
             f'ledger_path = "{self.settings.ledger_path}"\n'
             f'work_dir = "{self.settings.work_dir}"\n'
             'ffmpeg_bin = "ffmpeg-that-does-not-exist"\n'
+            f"output = {{ pdf = {str(pdf).lower()} }}\n"
             f"{extra_config}",
             encoding="utf-8",
         )

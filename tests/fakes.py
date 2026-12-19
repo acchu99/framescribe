@@ -136,6 +136,8 @@ def make_settings(root: Path, **overrides: object) -> Settings:
         "notes_dir": root / "notes",
         "ledger_path": root / "state" / "ledger.db",
         "work_dir": root / "state" / "work",
+        # Existing tests exercise the Markdown pipeline; PDF export has its own tests.
+        "output": {"pdf": False},
     }
     data.update(overrides)
     return Settings(**data)  # type: ignore[arg-type]

@@ -11,6 +11,11 @@ Target resolution:
   ``assets/<slug>/`` folder re-summarizes next to its own notes folder.
 * a slug: ``<notes_dir>/assets/<slug>/metadata.json`` with ``notes_dir`` from the settings.
 * ``--all``: every ``<notes_dir>/assets/*/metadata.json`` from the settings, sorted by slug.
+
+With PDF export on (the default) a finished video has only its PDF in the notes folder; its
+metadata and slide images live in the private archive (``Settings.archive_dir``). A slug that
+is not in the notes folder is looked up there, and ``--all`` includes archived videos.
+Regenerating writes the Markdown note, then re-exports the PDF and cleans up as configured.
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ from typing import Literal
 
 from framescribe.config import Settings
 from framescribe.errors import MetadataError, SyncError
+from framescribe.export import PdfRenderer, finalize_outputs
 from framescribe.ledger import Ledger, VideoRow
 from framescribe.llm import LlmClient
 from framescribe.metadata import (
@@ -46,7 +52,12 @@ Status = Literal["resummarized", "dry-run", "failed"]
 @dataclass(frozen=True)
 class Target:
     metadata_file: Path
-    notes_dir: Path  # where the note is written; images live under ``notes_dir/assets``
+    notes_dir: Path  # where the note and PDF are written
+    assets_root: Path | None = None  # holds ``assets/<slug>/``; None means ``notes_dir``
+
+    @property
+    def images_root(self) -> Path:
+        return self.assets_root or self.notes_dir
 
     @property
     def label(self) -> str:
@@ -77,16 +88,25 @@ def target_for_file(metadata_file: Path) -> Target:
 
 def target_for_slug(settings: Settings, slug: str) -> Target:
     path = settings.notes_dir / ASSETS_DIR / slug / METADATA_NAME
-    if not path.is_file():
-        raise MetadataError(f"no metadata for slug '{slug}': {path} does not exist")
-    return Target(path, settings.notes_dir)
+    if path.is_file():
+        return Target(path, settings.notes_dir)
+    archived = settings.archive_dir / ASSETS_DIR / slug / METADATA_NAME
+    if archived.is_file():
+        return Target(archived, settings.notes_dir, settings.archive_dir)
+    raise MetadataError(f"no metadata for slug '{slug}': {path} does not exist")
 
 
 def resolve_targets(settings: Settings, target: str | None, all_targets: bool) -> list[Target]:
     """Targets to process, in deterministic order. ``target`` is ignored with ``all_targets``."""
     if all_targets:
-        files = sorted((settings.notes_dir / ASSETS_DIR).glob(f"*/{METADATA_NAME}"))
-        return [Target(f, settings.notes_dir) for f in files]
+        found: dict[str, Target] = {}
+        for root, assets_root in (
+            (settings.archive_dir, settings.archive_dir),
+            (settings.notes_dir, None),
+        ):  # notes folder wins
+            for f in (root / ASSETS_DIR).glob(f"*/{METADATA_NAME}"):
+                found[f.parent.name] = Target(f, settings.notes_dir, assets_root)
+        return [found[slug] for slug in sorted(found)]
     if not target:
         raise MetadataError("give a TARGET (a slug or a metadata.json path) or use --all")
     if is_valid_slug(target):
@@ -118,6 +138,7 @@ def resummarize_one(
     sync_client: OpenWebUISync | None = None,
     dry_run: bool = False,
     now: Callable[[], datetime] = utc_now,
+    pdf_renderer: PdfRenderer | None = None,
 ) -> ResummarizeResult:
     data = load_metadata(target.metadata_file)
     if target.metadata_file.parent.name != data.slug:
@@ -137,7 +158,7 @@ def resummarize_one(
         iso_utc(now()),
         str(settings.llm.model),
     )
-    atomic_write_text(note_path, text)
+    atomic_write_text(note_path, text)  # kept until the PDF is verified
     result = ResummarizeResult(data.slug, "resummarized", note_path, ledger="untracked")
     row = _find_row(ledger, settings, target, data)
     if row is not None and ledger is not None:
@@ -148,6 +169,13 @@ def resummarize_one(
             result.sync_action = _sync(sync_client, ledger, row, note_path)
         except SyncError as exc:
             raise SyncError(f"note written to {note_path} but sync failed: {exc}") from exc
+    # Only after the optional sync (which uploads the Markdown note): PDF, then cleanup.
+    own = target.notes_dir.resolve() == settings.notes_dir.resolve()
+    final = finalize_outputs(
+        settings, data.slug, note_path, text, target.images_root, own, pdf_renderer
+    )
+    if final.pdf_path is not None:
+        result.note_path = final.pdf_path
     return result
 
 
@@ -180,12 +208,15 @@ def resummarize_all(
     dry_run: bool = False,
     on_result: Callable[[ResummarizeResult], None] | None = None,
     now: Callable[[], datetime] = utc_now,
+    pdf_renderer: PdfRenderer | None = None,
 ) -> list[ResummarizeResult]:
     """Process every target; one failure is reported and the rest still run."""
     results = []
     for target in targets:
         try:
-            result = resummarize_one(target, settings, llm, ledger, sync_client, dry_run, now)
+            result = resummarize_one(
+                target, settings, llm, ledger, sync_client, dry_run, now, pdf_renderer
+            )
         except Exception as exc:
             log.debug("%s failed", target.metadata_file, exc_info=True)
             result = ResummarizeResult(target.label, "failed", error=str(exc))

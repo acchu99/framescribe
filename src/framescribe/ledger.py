@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-STAGES = ("audio", "transcript", "frames", "vision", "notes", "owui_sync")
+# "pdf" is informational: it is not required for a video to count as complete.
+STAGES = ("audio", "transcript", "frames", "vision", "notes", "owui_sync", "pdf")
 CORE_STAGES = ("audio", "transcript", "frames", "vision", "notes")
 _SAMPLE = 1 << 20  # bytes hashed from the head, middle and tail of a file
 

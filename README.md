@@ -1,8 +1,8 @@
 # framescribe
 
-Turn tutorial and lecture videos into timestamped Markdown study notes, entirely on your own machine.
+Turn tutorial and lecture videos into timestamped study notes (one PDF per video), entirely on your own machine.
 
-framescribe transcribes the audio, picks out keyframes, reads on-screen text (slides, terminals, code) with OCR, optionally describes diagrams with a local vision model, summarizes everything in time-bounded chunks, and writes one Markdown note per video with relative links to the keyframe images. Notes can optionally be synced into an Open WebUI Knowledge base so you can search them with RAG.
+framescribe transcribes the audio, picks out keyframes, reads on-screen text (slides, terminals, code) with OCR, optionally describes diagrams with a local vision model, summarizes everything in time-bounded chunks, and writes one Markdown note per video with relative links to the keyframe images, then renders it to a Letter-size PDF with the slides embedded. Notes can optionally be synced into an Open WebUI Knowledge base so you can search them with RAG.
 
 - **Local by default.** Speech-to-text runs on the CPU (faster-whisper, int8) and summaries come from a local [Ollama](https://ollama.com) model. Nothing leaves your machine unless you opt in.
 - **Resumable.** A SQLite ledger checkpoints every stage. Finished videos are skipped, and a crash resumes where it stopped without re-transcribing.
@@ -49,6 +49,19 @@ sudo apt install ffmpeg
 # Arch-based distributions
 sudo pacman -S ffmpeg
 ```
+
+PDF export uses [WeasyPrint](https://weasyprint.org), which needs the **Pango** system library:
+
+```bash
+# macOS
+brew install pango
+# Debian / Ubuntu
+sudo apt install libpango-1.0-0 libpangoft2-1.0-0
+# Arch-based distributions
+sudo pacman -S pango
+```
+
+If WeasyPrint or Pango is missing, framescribe logs a warning and keeps the Markdown note instead (see [PDF export](#pdf-export-and-artifact-cleanup)).
 
 Install framescribe with [uv](https://docs.astral.sh/uv/) (or plain pip). Heavy dependencies are optional extras, so install only what you use:
 
@@ -100,12 +113,12 @@ framescribe status
 framescribe process ~/Videos/tutorials/lesson-01.mp4 --force
 ```
 
-Notes land in `~/framescribe-notes/<slug>.md` with images and a portable `metadata.json` under `~/framescribe-notes/assets/<slug>/`. The notes folder must not be inside the folder you scan.
+Each video ends up as `~/framescribe-notes/<slug>.pdf`. While it is processed, framescribe also writes `<slug>.md` and images plus a portable `metadata.json` under `~/framescribe-notes/assets/<slug>/`; by default they are removed once the PDF is verified (see below). The notes folder must not be inside the folder you scan.
 
 | Command | What it does |
 |---|---|
-| `process PATH...` | Process files or folders. Flags: `--config`, `--force`, `--vlm-mode off\|auto\|all`, `--sync/--no-sync`, `--dry-run` |
-| `resummarize [TARGET]` | Regenerate notes from `metadata.json` alone, e.g. with a different model; no video, ffmpeg, Whisper or OCR needed. Flags: `--all`, `--provider`, `--model`, `--sync`, `--dry-run`, `--config` |
+| `process PATH...` | Process files or folders. Flags: `--config`, `--force`, `--vlm-mode off\|auto\|all`, `--sync/--no-sync`, `--dry-run`, `--pdf/--no-pdf`, `--keep-markdown`, `--keep-artifacts` |
+| `resummarize [TARGET]` | Regenerate notes (and the PDF) from saved metadata alone, e.g. with a different model; no video, ffmpeg, Whisper or OCR needed. Flags: `--all`, `--provider`, `--model`, `--sync`, `--dry-run`, `--pdf/--no-pdf`, `--keep-markdown`, `--keep-artifacts`, `--config` |
 | `watch DIR` | Keep running; process each video once its size has stopped changing. `--once` processes what is there and exits |
 | `status` | List videos in the ledger with their progress, errors and sync state |
 | `sync` | Push new or changed notes to Open WebUI. Flags: `--force`, `--dry-run` |
@@ -113,6 +126,27 @@ Notes land in `~/framescribe-notes/<slug>.md` with images and a portable `metada
 | `version` | Print the version |
 
 Exit codes: `0` success, `1` at least one video or note failed, `2` bad usage or configuration.
+
+## PDF export and artifact cleanup
+
+After the Markdown note is written, framescribe renders it to `<slug>.pdf` (US Letter, headings, code blocks, every slide image embedded) using Python-Markdown and WeasyPrint. The PDF is written to a temp file and checked (exists, non-empty, starts with `%PDF-`) before it replaces anything.
+
+```toml
+[output]
+pdf = true              # render a PDF per video
+keep_markdown = false   # delete <slug>.md once the PDF is verified
+keep_artifacts = false  # delete assets/<slug>/ (frames, metadata.json) and temp files
+```
+
+Command-line equivalents: `--pdf/--no-pdf`, `--keep-markdown/--no-keep-markdown`, `--keep-artifacts/--no-keep-artifacts` (on `process`, `watch` and `resummarize`); environment: `FRAMESCRIBE_OUTPUT_PDF`, `FRAMESCRIBE_OUTPUT_KEEP_MARKDOWN`, `FRAMESCRIBE_OUTPUT_KEEP_ARTIFACTS`.
+
+- **Only the PDF remains.** With the defaults the notes folder holds just `<slug>.pdf` per video. Cleanup touches only that video's own files (`<slug>.md`, `assets/<slug>/`, leftover temp files); other videos' files and your source videos are never touched.
+- **Failure is safe.** If the PDF cannot be produced or fails verification (WeasyPrint or Pango missing, a render error, an empty file), a warning is logged and the Markdown note and every artifact are kept. Nothing is deleted.
+- **`keep_markdown = true`** keeps `<slug>.md`. Its slide images are kept as well so the links keep working; only `metadata.json` is removed.
+- **`keep_artifacts = true`** keeps `assets/<slug>/` (frames and `metadata.json`), useful for debugging.
+- **Open WebUI sync** uploads the Markdown note, so it runs before the note is removed. Later `framescribe sync` runs treat a PDF-only video as nothing to upload; use `framescribe resummarize <slug> --sync` to push a fresh note.
+- **Completeness.** A video whose ledger stages are done and whose PDF exists counts as finished: it is skipped, not redone. The watcher only reacts to video files, and the notes folder may not be inside the watched folder.
+- **`resummarize` keeps working.** Before artifacts are removed, `metadata.json` and the slide images are copied to a private archive, `archive/assets/<slug>/` next to the ledger (default `~/.local/state/framescribe/archive`), outside the notes folder. `resummarize <slug>` and `--all` read from the notes folder when the metadata is still there and from the archive otherwise, then write the PDF again and clean up as configured. The archive only exists on this machine; copy it if you want to re-summarize elsewhere.
 
 ## Portable extraction data and `resummarize`
 
@@ -254,6 +288,7 @@ Stages run strictly in sequence, per video, each writing a ledger checkpoint:
 4. **vision**: OCR on each frame (and optional VLM captions), aligned to transcript segments by timestamp. The result is also saved as `assets/<slug>/metadata.json`.
 5. **notes**: chunks are summarized map-reduce style and rendered to Markdown. `framescribe resummarize` re-runs just this stage from `metadata.json`.
 6. **owui_sync** (optional): upload to Open WebUI.
+7. **pdf**: render and verify `<slug>.pdf`, then remove the note and artifacts as configured.
 
 ## Development
 

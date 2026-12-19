@@ -69,6 +69,24 @@ SyncOption = Annotated[
     bool | None,
     typer.Option("--sync/--no-sync", help="Sync notes to Open WebUI (default: openwebui.enabled)."),
 ]
+PdfOption = Annotated[
+    bool | None,
+    typer.Option("--pdf/--no-pdf", help="Export a PDF per note (default: output.pdf)."),
+]
+KeepMarkdownOption = Annotated[
+    bool | None,
+    typer.Option(
+        "--keep-markdown/--no-keep-markdown",
+        help="Keep the .md after the PDF is verified (default: output.keep_markdown).",
+    ),
+]
+KeepArtifactsOption = Annotated[
+    bool | None,
+    typer.Option(
+        "--keep-artifacts/--no-keep-artifacts",
+        help="Keep slide images, assets folder and metadata.json (default: output.keep_artifacts).",
+    ),
+]
 
 
 def _fail(message: str, code: int = 2) -> typer.Exit:
@@ -80,8 +98,12 @@ def _load(
     config: Path | None,
     vlm_mode: VlmMode | None = None,
     llm: dict[str, str] | None = None,
+    output: dict[str, bool | None] | None = None,
 ) -> Settings:
     overrides: dict[str, Any] = {}
+    picked = {k: v for k, v in (output or {}).items() if v is not None}
+    if picked:
+        overrides["output"] = picked
     if vlm_mode:
         overrides["vlm"] = {"mode": vlm_mode.value}
     if llm:
@@ -134,9 +156,16 @@ def process(
     vlm_mode: VlmOption = None,
     sync: SyncOption = None,
     dry_run: DryRunOption = False,
+    pdf: PdfOption = None,
+    keep_markdown: KeepMarkdownOption = None,
+    keep_artifacts: KeepArtifactsOption = None,
 ) -> None:
-    """Turn videos into Markdown notes. Finished videos are skipped; crashes resume."""
-    settings = _load(config, vlm_mode)
+    """Turn videos into study notes (PDF by default). Finished videos are skipped."""
+    settings = _load(
+        config,
+        vlm_mode,
+        output={"pdf": pdf, "keep_markdown": keep_markdown, "keep_artifacts": keep_artifacts},
+    )
     for path in paths:
         if not path.exists():
             raise _fail(f"no such file or folder: {path}")
@@ -190,7 +219,7 @@ def resummarize(
     ] = None,
     config: ConfigOption = None,
     all_targets: Annotated[
-        bool, typer.Option("--all", help="Re-summarize every assets/*/metadata.json.")
+        bool, typer.Option("--all", help="Re-summarize every saved video (notes and archive).")
     ] = False,
     provider: Annotated[
         Provider | None, typer.Option("--provider", help="Override llm.provider.")
@@ -200,14 +229,21 @@ def resummarize(
         bool, typer.Option("--sync", help="Push the regenerated notes to Open WebUI.")
     ] = False,
     dry_run: DryRunOption = False,
+    pdf: PdfOption = None,
+    keep_markdown: KeepMarkdownOption = None,
+    keep_artifacts: KeepArtifactsOption = None,
 ) -> None:
-    """Regenerate notes from metadata.json only (no video, ffmpeg, Whisper or OCR needed)."""
+    """Regenerate notes from saved metadata only (no video, ffmpeg, Whisper or OCR needed)."""
     llm_overrides = {}
     if provider:
         llm_overrides["provider"] = provider.value
     if model:
         llm_overrides["model"] = model
-    settings = _load(config, llm=llm_overrides)
+    settings = _load(
+        config,
+        llm=llm_overrides,
+        output={"pdf": pdf, "keep_markdown": keep_markdown, "keep_artifacts": keep_artifacts},
+    )
     try:
         targets = resolve_targets(settings, target, all_targets)
         llm = None if dry_run else make_llm_client(settings.llm, settings.ollama)
@@ -247,9 +283,16 @@ def watch(
     once: Annotated[
         bool, typer.Option("--once", help="Process what is there once stable, then exit.")
     ] = False,
+    pdf: PdfOption = None,
+    keep_markdown: KeepMarkdownOption = None,
+    keep_artifacts: KeepArtifactsOption = None,
 ) -> None:
     """Watch a folder; process each video once its size stops changing."""
-    settings = _load(config, vlm_mode)
+    settings = _load(
+        config,
+        vlm_mode,
+        output={"pdf": pdf, "keep_markdown": keep_markdown, "keep_artifacts": keep_artifacts},
+    )
     if not directory.is_dir():
         raise _fail(f"not a folder: {directory}")
     with_sync = settings.openwebui.enabled if sync is None else sync

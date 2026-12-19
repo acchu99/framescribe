@@ -17,6 +17,7 @@ from typing import Literal
 
 from framescribe.config import ConfigError, Settings
 from framescribe.errors import FramescribeError, SyncError
+from framescribe.export import PdfRenderer, finalize_outputs
 from framescribe.ffmpeg import Runner, build_audio_cmd, probe_duration, run_command
 from framescribe.frames import Hasher, KeyframeExtractor, dhash_image
 from framescribe.ledger import CORE_STAGES, Ledger, VideoRow, compute_fingerprint
@@ -55,6 +56,7 @@ class Backends:
     sync: OpenWebUISync | None = None
     runner: Runner = run_command
     hasher: Hasher = dhash_image
+    pdf_renderer: PdfRenderer | None = None  # None: WeasyPrint
     now: Callable[[], datetime] = utc_now
 
 
@@ -166,10 +168,25 @@ class Pipeline:
             row = self.ledger.get(row.id) or row
         required = [*CORE_STAGES, *(["owui_sync"] if with_sync else [])]
         pending = [s for s in required if s not in row.stages]
-        if not pending and self._note_path(row).exists():
-            self._backfill_metadata(row)
+        note_exists = self._note_path(row).exists()
+        output = self._output_file(row)
+        if not pending and output is not None:
+            if note_exists:
+                self._backfill_metadata(row)
+            return VideoResult(fp.rel_path, "skipped", cached=list(required), note_file=output)
+        if pending == ["owui_sync"] and output is not None and not note_exists:
+            # Only the PDF remains (the note was removed on purpose): nothing to upload.
+            log.warning(
+                "%s: Open WebUI sync is pending but only the PDF remains; "
+                "run `framescribe resummarize %s --sync` to upload a fresh note",
+                fp.rel_path,
+                row.slug,
+            )
             return VideoResult(
-                fp.rel_path, "skipped", cached=list(required), note_file=row.note_file
+                fp.rel_path,
+                "skipped",
+                cached=[s for s in required if s != "owui_sync"],
+                note_file=output,
             )
         try:
             result = self._run(video, row, with_sync, force)
@@ -190,6 +207,19 @@ class Pipeline:
 
     def _note_path(self, row: VideoRow) -> Path:
         return self.settings.notes_dir / (row.note_file or f"{row.slug}.md")
+
+    def _pdf_path(self, row: VideoRow) -> Path:
+        return self.settings.notes_dir / f"{row.slug}.pdf"
+
+    def _output_file(self, row: VideoRow) -> str | None:
+        """Name of the finished output (the PDF, else the Markdown note), None if neither exists.
+
+        A finished PDF-only video (note and artifacts removed on purpose) counts as complete.
+        """
+        for path in (self._pdf_path(row), self._note_path(row)):
+            if path.exists():
+                return path.name
+        return None
 
     def _backfill_metadata(self, row: VideoRow) -> None:
         """Write a missing metadata.json for a finished video from its ledger checkpoints.
@@ -334,12 +364,25 @@ class Pipeline:
                 ran.append("owui_sync")
 
         shutil.rmtree(work, ignore_errors=True)
+
+        # PDF export; the note and artifacts are only removed once the PDF is verified
+        final = finalize_outputs(
+            s,
+            row.slug,
+            note_path,
+            (note_path.read_text(encoding="utf-8")),
+            s.notes_dir,
+            renderer=b.pdf_renderer,
+        )
+        if final.pdf_path is not None:
+            led.mark_stage(row.id, "pdf", {"file": final.pdf_path.name})
+            ran.append("pdf")
         return VideoResult(
             row.rel_path,
             "processed",
             ran=ran,
             cached=cached,
-            note_file=note_path.name,
+            note_file=final.pdf_path.name if final.pdf_path else note_path.name,
             sync_action=sync_action,
         )
 
@@ -365,7 +408,9 @@ def sync_pending(
             continue
         path = settings.notes_dir / row.note_file
         if not path.exists():
-            outcomes.append(SyncOutcome(row.rel_path, "missing"))
+            # A PDF-only video had its note removed on purpose: nothing to upload.
+            pdf_only = (settings.notes_dir / f"{row.slug}.pdf").exists()
+            outcomes.append(SyncOutcome(row.rel_path, "unchanged" if pdf_only else "missing"))
             continue
         unchanged = row.owui_note_sha256 == row.note_sha256
         if dry_run:
