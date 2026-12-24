@@ -1,15 +1,34 @@
-# framescribe
+<div align="center">
+
+# 🎬 framescribe
+
+### Turn tutorial videos into searchable study notes.
+
+Timestamped Markdown and PDF notes from lecture videos: transcript, on-screen text and diagram captions, entirely on your own machine.
+
+![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
+![macOS | Linux](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux-lightgrey)
+![Local-first](https://img.shields.io/badge/Local--first-Ollama%20%2B%20faster--whisper-brightgreen)
+![MIT License](https://img.shields.io/badge/License-MIT-blue)
+
+</div>
+
+---
+
+## ✨ What it does
 
 Turn tutorial and lecture videos into timestamped study notes (one PDF per video), entirely on your own machine.
 
 framescribe transcribes the audio, picks out keyframes, reads on-screen text (slides, terminals, code) with OCR, optionally describes diagrams with a local vision model, summarizes everything in time-bounded chunks, and writes one Markdown note per video with relative links to the keyframe images, then renders it to a Letter-size PDF with the slides embedded. Notes can optionally be synced into an Open WebUI Knowledge base so you can search them with RAG.
+
+## 🌟 Key features
 
 - **Local by default.** Speech-to-text runs on the CPU (faster-whisper, int8) and summaries come from a local [Ollama](https://ollama.com) model. Nothing leaves your machine unless you opt in.
 - **Resumable.** A SQLite ledger checkpoints every stage. Finished videos are skipped, and a crash resumes where it stopped without re-transcribing.
 - **Read-only sources.** Your video folders are never written to.
 - **Small-GPU friendly.** Stages run one at a time, models are unloaded between stages, and every resource knob is a setting.
 
-## What a note looks like
+## 📝 What a note looks like
 
 ```markdown
 ---
@@ -37,7 +56,7 @@ duration: "12:34"
 
 OCR text and diagram captions are embedded in the note itself, so they stay searchable when the note is indexed by Open WebUI; the image links are for Markdown readers.
 
-## Install
+## 📦 Install
 
 Requirements: Python 3.11 or newer and **ffmpeg** (with `ffprobe`) on your `PATH`, version 5.1 or newer.
 
@@ -61,7 +80,7 @@ sudo apt install libpango-1.0-0 libpangoft2-1.0-0
 sudo pacman -S pango
 ```
 
-If WeasyPrint or Pango is missing, framescribe logs a warning and keeps the Markdown note instead (see [PDF export](#pdf-export-and-artifact-cleanup)).
+If WeasyPrint or Pango is missing, framescribe logs a warning and keeps the Markdown note instead (see [PDF export](#-pdf-export-and-artifact-cleanup)).
 
 Install framescribe with [uv](https://docs.astral.sh/uv/) (or plain pip). Heavy dependencies are optional extras, so install only what you use:
 
@@ -96,7 +115,7 @@ For the default local summarizer, install [Ollama](https://ollama.com) and pull 
 ollama pull llama3.2:3b
 ```
 
-## Quickstart
+## 🚀 Quickstart
 
 ```bash
 # See what would happen, changing nothing:
@@ -127,7 +146,7 @@ Each video ends up as `~/framescribe-notes/<slug>.pdf`. While it is processed, f
 
 Exit codes: `0` success, `1` at least one video or note failed, `2` bad usage or configuration.
 
-## PDF export and artifact cleanup
+## 📄 PDF export and artifact cleanup
 
 After the Markdown note is written, framescribe renders it to `<slug>.pdf` (US Letter, headings, code blocks, every slide image embedded) using Python-Markdown and WeasyPrint. The PDF is written to a temp file and checked (exists, non-empty, starts with `%PDF-`) before it replaces anything.
 
@@ -148,7 +167,7 @@ Command-line equivalents: `--pdf/--no-pdf`, `--keep-markdown/--no-keep-markdown`
 - **Completeness.** A video whose ledger stages are done and whose PDF exists counts as finished: it is skipped, not redone. The watcher only reacts to video files, and the notes folder may not be inside the watched folder.
 - **`resummarize` keeps working.** Before artifacts are removed, `metadata.json` and the slide images are copied to a private archive, `archive/assets/<slug>/` next to the ledger (default `~/.local/state/framescribe/archive`), outside the notes folder. `resummarize <slug>` and `--all` read from the notes folder when the metadata is still there and from the archive otherwise, then write the PDF again and clean up as configured. The archive only exists on this machine; copy it if you want to re-summarize elsewhere.
 
-## Portable extraction data and `resummarize`
+## 🔁 Portable extraction data and `resummarize`
 
 Alongside each note, framescribe writes `<notes_dir>/assets/<slug>/metadata.json`: the full timestamped transcript and every kept keyframe with its OCR text, optional diagram caption and the transcript segment it aligns to. It is written atomically (a temp file in the same directory, then a rename) once the `vision` stage finishes, before the note is summarized. Videos processed before this file existed get it written the next time they run through the notes stage (for example after `--force`), or on the next plain `process` run, which rebuilds a missing file from the ledger checkpoints without running any extraction. Every path in it is relative, never an absolute path on your machine, so the `assets/<slug>/` folder (the PNGs plus `metadata.json`) can be copied to another machine as-is.
 
@@ -196,7 +215,7 @@ framescribe resummarize lesson-01 --sync                                      # 
 - **Dry run.** `--dry-run` validates the metadata and lists each note that would be written with the provider and model, without building a summarizer, calling any service or changing any file.
 - **Failures.** An unknown slug, a missing file or a path that is not laid out as `assets/<slug>/metadata.json` exits `2`. Invalid metadata, a summarizer error or a failed sync is reported for that note and exits `1` at the end; with `--all` the remaining notes are still processed.
 
-## Configuration
+## ⚙️ Configuration
 
 Settings come from, lowest to highest precedence: built-in defaults, a TOML file, `FRAMESCRIBE_*` environment variables, command-line flags.
 
@@ -251,7 +270,7 @@ framescribe sync                                  # or push everything pending l
 
 Sync is idempotent. The ledger remembers each note's SHA-256 and the uploaded file's id: an unchanged note makes no requests; a changed note removes the old file from the Knowledge base, uploads the new one (waiting for processing and checking for errors) and attaches it. A `400 Duplicate content` answer is treated as already synced.
 
-## Run it in the background
+## 🛰️ Run it in the background
 
 `framescribe watch DIR` polls a folder and waits until each file has stopped growing (`watch.stable_seconds`) before processing it, so half-copied recordings are never touched. Already-processed files are skipped through the ledger.
 
@@ -270,7 +289,7 @@ journalctl --user -u framescribe-watch -f
 
 The unit uses `%h` for your home directory, reads the optional `EnvironmentFile=-%h/.config/framescribe/env`, and sets `Nice=10` (editable). To keep it running when you are logged out: `loginctl enable-linger "$USER"`.
 
-## Tips for low-VRAM GPUs (about 4 GB)
+## 🎮 Tips for low-VRAM GPUs (about 4 GB)
 
 - Leave `whisper.device = "cpu"` and `compute_type = "int8"` (the defaults). Speech recognition then never competes with the language model for VRAM. Use `base` instead of `small` if you want it faster.
 - Pick a small text model (roughly 3B parameters, 4-bit) and keep `ollama.num_ctx` modest; raise `chunking.max_tokens` only together with `num_ctx`.
@@ -278,9 +297,14 @@ The unit uses `%h` for your home directory, reads the optional `EnvironmentFile=
 - Set `ollama.keep_alive = "0"` to free the model after every request if other programs need the GPU.
 - Lower `frames.max_frames` and raise `frames.min_interval_s` to cut OCR and vision work; set `nice` and `whisper.cpu_threads` to keep the machine responsive.
 
-## How it works
+## 🧩 How it works
 
 Stages run strictly in sequence, per video, each writing a ledger checkpoint:
+
+```mermaid
+flowchart LR
+    A[audio] --> B[transcript] --> C[frames] --> D[vision] --> E[notes] --> F[owui_sync<br/>optional] --> G[pdf]
+```
 
 1. **audio**: `ffmpeg` extracts 16 kHz mono WAV into a scratch directory.
 2. **transcript**: faster-whisper produces timestamped segments.
@@ -290,7 +314,7 @@ Stages run strictly in sequence, per video, each writing a ledger checkpoint:
 6. **owui_sync** (optional): upload to Open WebUI.
 7. **pdf**: render and verify `<slug>.pdf`, then remove the note and artifacts as configured.
 
-## Development
+## 🛠️ Development
 
 ```bash
 uv venv
@@ -305,6 +329,6 @@ The test suite needs none of the optional extras, no `ffmpeg`, no GPU and no net
 
 The repository is also an ICM (Interpretable Context Methodology) workspace: [AGENTS.md](AGENTS.md) and [CONTEXT.md](CONTEXT.md) describe the build pipeline under `stages/`, and [_shared/ground-rules.md](_shared/ground-rules.md) holds the rules for contributors, including the public-repository rules (no personal data, nothing hardware-specific hardcoded).
 
-## License
+## 📜 License
 
 MIT, see [LICENSE](LICENSE).
