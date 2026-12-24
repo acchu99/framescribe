@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "framescribe"
-version = "0.1.0"
+version = "1.0.0"
 description = "Turn tutorial and lecture videos into timestamped study notes (PDF or Markdown), locally."
 readme = "README.md"
 license = { text = "MIT" }

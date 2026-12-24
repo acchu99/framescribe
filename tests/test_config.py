@@ -148,7 +148,7 @@ def test_is_video_uses_configured_extensions() -> None:
 def test_cli_version_and_config_command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("FRAMESCRIBE_API_KEY", "sk-hidden")
     runner = CliRunner()
-    assert runner.invoke(app, ["version"]).stdout.strip() == "0.1.0"
+    assert runner.invoke(app, ["version"]).stdout.strip() == "1.0.0"
     result = runner.invoke(app, ["config"])
     assert result.exit_code == 0
     assert "sk-hidden" not in result.stdout
